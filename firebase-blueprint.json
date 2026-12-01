@@ -1,0 +1,403 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user identity and RBAC role record isolated by UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 256 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["student", "mentor", "foundation_member", "admin"] },
+        "status": { "type": "string", "enum": ["active", "pending", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Student academic profile, mentor assignment, and gamified progress.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "enrollmentCode": { "type": "string", "maxLength": 40 },
+        "institution": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "courseOrGrade": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "city": { "type": "string", "maxLength": 80 },
+        "guardianContact": { "type": "string", "maxLength": 40 },
+        "assignedMentorId": { "type": "string", "maxLength": 128 },
+        "assignedMentorName": { "type": "string", "maxLength": 120 },
+        "xpPoints": { "type": "number" },
+        "currentStreak": { "type": "number" },
+        "badges": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "studentId", "fullName", "institution", "courseOrGrade", "academicYear", "xpPoints", "currentStreak", "badges", "createdAt", "updatedAt"]
+    },
+    "MentorProfile": {
+      "title": "MentorProfile",
+      "description": "Authorized mentor profile and capacity settings.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "expertise": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "organizationUnit": { "type": "string", "maxLength": 120 },
+        "bio": { "type": "string", "maxLength": 1000 },
+        "maxStudents": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "expertise", "maxStudents", "createdAt", "updatedAt"]
+    },
+    "MentorInvite": {
+      "title": "MentorInvite",
+      "description": "Admin-issued pre-authorization invite for mentor or foundation staff registration.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 256 },
+        "intendedRole": { "type": "string", "enum": ["mentor", "foundation_member", "admin"] },
+        "invitedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "intendedRole", "invitedBy", "createdAt"]
+    },
+    "RoleRequest": {
+      "title": "RoleRequest",
+      "description": "User request for authorized mentor or foundation staff access.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 256 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "requestedRole": { "type": "string", "enum": ["mentor", "foundation_member"] },
+        "justification": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "requestedRole", "justification", "status", "createdAt", "updatedAt"]
+    },
+    "MteCycle": {
+      "title": "MteCycle",
+      "description": "Published monthly thinking exercise cycle for an academic year and month.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "month": { "type": "number" },
+        "monthLabel": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "instructions": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["draft", "published", "closed"] },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "academicYear", "month", "monthLabel", "title", "status", "dueDate", "createdBy", "createdAt", "updatedAt"]
+    },
+    "MteSubmission": {
+      "title": "MteSubmission",
+      "description": "Complete 11-section Monthly Thinking Exercise submission with permanent monthly history.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "assignedMentorId": { "type": "string", "maxLength": 128 },
+        "cycleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "month": { "type": "number" },
+        "monthLabel": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["draft", "submitted", "ai_processing", "ai_completed", "ai_failed", "mentor_reviewed"] },
+        "completedSections": { "type": "array" },
+        "xpEarned": { "type": "number" },
+        "aiJobStatus": { "type": "string", "enum": ["idle", "queued", "processing", "completed", "failed"] },
+        "aiJobError": { "type": "string", "maxLength": 500 },
+        "submittedAt": { "type": "string", "maxLength": 40 },
+        "academicProgress": { "type": "object" },
+        "coCurricular": { "type": "object" },
+        "financialRequirements": { "type": "object" },
+        "difficulties": { "type": "object" },
+        "examResults": { "type": "object" },
+        "readingRecords": { "type": "object" },
+        "habits": { "type": "object" },
+        "socialLearning": { "type": "object" },
+        "essay": { "type": "object" },
+        "actionPlan": { "type": "object" },
+        "mentorCommentsSummary": { "type": "object" },
+        "supportStatus": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "studentName", "cycleId", "academicYear", "month", "monthLabel", "status", "completedSections", "xpEarned", "aiJobStatus", "academicProgress", "coCurricular", "financialRequirements", "difficulties", "examResults", "readingRecords", "habits", "socialLearning", "essay", "actionPlan", "createdAt", "updatedAt"]
+    },
+    "AiFeedbackReport": {
+      "title": "AiFeedbackReport",
+      "description": "Versioned AI growth analysis and student-friendly feedback report.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "submissionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedMentorId": { "type": "string", "maxLength": 128 },
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "month": { "type": "number" },
+        "monthLabel": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "version": { "type": "number" },
+        "provider": { "type": "string", "enum": ["guruji-builtin", "gemini"] },
+        "modelUsed": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["completed", "failed"] },
+        "structuredAnalysis": { "type": "object" },
+        "narrativeReport": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "submissionId", "studentId", "academicYear", "month", "monthLabel", "version", "provider", "modelUsed", "status", "structuredAnalysis", "narrativeReport", "createdAt"]
+    },
+    "MentorFeedback": {
+      "title": "MentorFeedback",
+      "description": "Independent human mentor evaluation and versioned review record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "submissionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mentorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mentorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "month": { "type": "number" },
+        "monthLabel": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "version": { "type": "number" },
+        "published": { "type": "boolean" },
+        "reviewStatus": { "type": "string", "enum": ["draft", "published"] },
+        "ratings": { "type": "object" },
+        "observations": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "strengths": { "type": "string", "maxLength": 2500 },
+        "improvementAreas": { "type": "string", "maxLength": 2500 },
+        "practicalActions": { "type": "string", "maxLength": 2500 },
+        "concludingMessage": { "type": "string", "maxLength": 2000 },
+        "publishedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "submissionId", "studentId", "mentorId", "mentorName", "academicYear", "month", "monthLabel", "version", "published", "reviewStatus", "ratings", "observations", "createdAt", "updatedAt"]
+    },
+    "GrowthMetric": {
+      "title": "GrowthMetric",
+      "description": "Derived monthly growth metric snapshot tied strictly to an actual MTE submission.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedMentorId": { "type": "string", "maxLength": 128 },
+        "submissionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "month": { "type": "number" },
+        "monthLabel": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "academicScore": { "type": "number" },
+        "intellectualScore": { "type": "number" },
+        "communicationScore": { "type": "number" },
+        "personalScore": { "type": "number" },
+        "readingScore": { "type": "number" },
+        "essayScore": { "type": "number" },
+        "mentorOverallScore": { "type": "number" },
+        "booksCompleted": { "type": "number" },
+        "actionPlanCompletionRate": { "type": "number" },
+        "wordCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "submissionId", "academicYear", "month", "monthLabel", "academicScore", "intellectualScore", "communicationScore", "personalScore", "readingScore", "essayScore", "booksCompleted", "actionPlanCompletionRate", "wordCount", "createdAt"]
+    },
+    "PrivateDocument": {
+      "title": "PrivateDocument",
+      "description": "Access-controlled private document attachment organized by hierarchical storage path.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedMentorId": { "type": "string", "maxLength": 128 },
+        "submissionId": { "type": "string", "maxLength": 128 },
+        "storagePath": { "type": "string", "minLength": 5, "maxLength": 260 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mimeType": { "type": "string", "enum": ["application/pdf", "image/png", "image/jpeg", "text/plain"] },
+        "sizeBytes": { "type": "number" },
+        "dataBase64": { "type": "string", "maxLength": 750000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "studentId", "storagePath", "fileName", "mimeType", "sizeBytes", "dataBase64", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User-scoped notification alert for MTE submissions, AI reports, and mentor reviews.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["mte_submitted", "ai_report_ready", "mentor_feedback_published", "mentor_assigned", "cycle_published", "cycle_reminder", "support_status_updated", "mte_message"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "relatedSubmissionId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientId", "senderId", "type", "title", "message", "read", "createdAt"]
+    },
+    "FoundationSettings": {
+      "title": "FoundationSettings",
+      "description": "Organization-wide configuration including AI provider and model settings.",
+      "type": "object",
+      "properties": {
+        "organizationName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "aiProvider": { "type": "string", "enum": ["guruji-builtin", "gemini"] },
+        "aiModel": { "type": "string", "enum": ["guruji-mentor-v1", "guruji-mentor-deep", "gemini-4-hydrogen", "gemini-3.1-flash-lite"] },
+        "currentAcademicYear": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "allowSelfRegistration": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationName", "aiProvider", "aiModel", "currentAcademicYear", "allowSelfRegistration", "updatedBy", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable security and administrative event trail.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "maxLength": 256 },
+        "actorRole": { "type": "string", "enum": ["student", "mentor", "foundation_member", "admin"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "targetType": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorId", "actorEmail", "actorRole", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized Foundation Administrator lookup document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 256 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "MentoringSession": {
+      "title": "MentoringSession",
+      "description": "1-on-1 mentoring call or meeting notes logged between a mentor and scholar.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mentorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mentorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sessionDate": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "mode": { "type": "string", "enum": ["In-Person", "Video Call", "Phone Call"] },
+        "summary": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "nextFollowUpDate": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "mentorId", "mentorName", "sessionDate", "mode", "summary", "createdAt", "updatedAt"]
+    },
+    "MteMessage": {
+      "title": "MteMessage",
+      "description": "Scoped Q&A message tied to a specific MTE submission.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "submissionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedMentorId": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorRole": { "type": "string", "enum": ["student", "mentor", "foundation_member", "admin"] },
+        "message": { "type": "string", "minLength": 2, "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "submissionId", "studentId", "authorId", "authorName", "authorRole", "message", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account and verified RBAC role."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin authorization registry."
+    },
+    "/student_profiles/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentProfile" },
+      "description": "Student profile and assigned mentor reference."
+    },
+    "/mentor_profiles/{mentorId}": {
+      "schema": { "$ref": "#/entities/MentorProfile" },
+      "description": "Mentor profile and capacity configuration."
+    },
+    "/mentor_invites/{inviteEmail}": {
+      "schema": { "$ref": "#/entities/MentorInvite" },
+      "description": "Pre-authorized mentor and staff email invitations."
+    },
+    "/role_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/RoleRequest" },
+      "description": "Pending mentor or foundation member access requests."
+    },
+    "/mte_cycles/{cycleId}": {
+      "schema": { "$ref": "#/entities/MteCycle" },
+      "description": "Monthly Thinking Exercise reporting cycles."
+    },
+    "/mte_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/MteSubmission" },
+      "description": "Permanent monthly MTE submissions containing all 11 official sections."
+    },
+    "/ai_feedback_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/AiFeedbackReport" },
+      "description": "Versioned AI growth and essay feedback reports."
+    },
+    "/mentor_feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/MentorFeedback" },
+      "description": "Versioned human mentor feedback and development ratings."
+    },
+    "/growth_metrics/{metricId}": {
+      "schema": { "$ref": "#/entities/GrowthMetric" },
+      "description": "Real monthly growth metrics derived from submitted MTEs."
+    },
+    "/private_documents/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateDocument" },
+      "description": "Access-controlled private document attachments."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User-scoped notifications."
+    },
+    "/foundation_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/FoundationSettings" },
+      "description": "Foundation-level AI and platform settings."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit trail."
+    },
+    "/mentoring_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/MentoringSession" },
+      "description": "Mentor-student 1-on-1 call and meeting records."
+    },
+    "/mte_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/MteMessage" },
+      "description": "Submission-scoped mentor-student Q&A discussion thread."
+    }
+  }
+}

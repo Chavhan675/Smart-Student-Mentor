@@ -1,0 +1,708 @@
+import type { GrowthMetric, MteSubmission } from '../types/mte.ts';
+
+export interface MissionDefinition {
+  sectionNumber: number;
+  key: keyof Pick<
+    MteSubmission,
+    | 'academicProgress'
+    | 'coCurricular'
+    | 'financialRequirements'
+    | 'difficulties'
+    | 'examResults'
+    | 'readingRecords'
+    | 'habits'
+    | 'socialLearning'
+    | 'essay'
+    | 'actionPlan'
+  > | 'mentorComments';
+  officialTitle: string;
+  shortTitle: string;
+  xpValue: number; // Strictly 0 for Sections 3 & 4 so difficulties/financial disclosures are never incentivized
+  description: string;
+}
+
+export const MTE_MISSIONS: MissionDefinition[] = [
+  {
+    sectionNumber: 1,
+    key: 'academicProgress',
+    officialTitle: '1. Academic Progress / Vacation Plan',
+    shortTitle: 'Academic Progress',
+    xpValue: 40,
+    description: 'Subjects, self-assessment, justification, Real Life Project, and Extra English progress.',
+  },
+  {
+    sectionNumber: 2,
+    key: 'coCurricular',
+    officialTitle: '2. Co and Extra Curricular Progress-Plan',
+    shortTitle: 'Co-Curricular',
+    xpValue: 25,
+    description: 'Activities, participation, and progress beyond classroom coursework.',
+  },
+  {
+    sectionNumber: 3,
+    key: 'financialRequirements',
+    officialTitle: '3. Financial Requirement for next 3 months',
+    shortTitle: 'Financial Plan',
+    xpValue: 0,
+    description: 'Three upcoming financial requirement entries and earlier receipts/vouchers submission date.',
+  },
+  {
+    sectionNumber: 4,
+    key: 'difficulties',
+    officialTitle: '4. Difficulties (Social, Family, etc.)',
+    shortTitle: 'Reflections & Support',
+    xpValue: 0,
+    description: 'Optional private reflections on social, family, or academic challenges and foundation support needs.',
+  },
+  {
+    sectionNumber: 5,
+    key: 'examResults',
+    officialTitle: '5. Results of the exams',
+    shortTitle: 'Exam Results',
+    xpValue: 25,
+    description: 'Regular college/university and other examination results and reflections.',
+  },
+  {
+    sectionNumber: 6,
+    key: 'readingRecords',
+    officialTitle: '6. Reading Books / Watching Videos',
+    shortTitle: 'Reading & Media',
+    xpValue: 35,
+    description: 'Ladder books/videos, other books/videos, ladder status, and personal reviews.',
+  },
+  {
+    sectionNumber: 7,
+    key: 'habits',
+    officialTitle: '7. Exercise, eat and sleep habits',
+    shortTitle: 'Daily Habits',
+    xpValue: 25,
+    description: 'Honest reflection on physical exercise, sleep consistency, and eating habits.',
+  },
+  {
+    sectionNumber: 8,
+    key: 'socialLearning',
+    officialTitle: '8. New friends or acquaintances made and what you learnt from them',
+    shortTitle: 'Peer Learning',
+    xpValue: 25,
+    description: 'Meaningful new connections made this month and insights gained from them.',
+  },
+  {
+    sectionNumber: 9,
+    key: 'essay',
+    officialTitle: '9. Essay on a topic of your choice including learning from the books read',
+    shortTitle: 'Monthly Essay',
+    xpValue: 60,
+    description: 'Original essay in your own words connecting ideas from books/videos with real life.',
+  },
+  {
+    sectionNumber: 10,
+    key: 'actionPlan',
+    officialTitle: '10. Action Plan for the coming month',
+    shortTitle: 'Action Plan',
+    xpValue: 35,
+    description: 'Review previous month commitments and define concrete goals for next month.',
+  },
+  {
+    sectionNumber: 11,
+    key: 'mentorComments',
+    officialTitle: '11. Comments by the mentor',
+    shortTitle: 'Mentor Comments',
+    xpValue: 0,
+    description: 'Independent mentor evaluation and guidance published after your submission.',
+  },
+];
+
+export function countWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}
+
+export interface PreviousGoalCarryover {
+  goalTitle: string;
+  status?: 'planned' | 'in_progress' | 'completed';
+}
+
+export function formatSubmissionStatus(status: MteSubmission['status'] | string): string {
+  switch (status) {
+    case 'draft':
+      return 'In Progress (Draft)';
+    case 'submitted':
+      return 'Submitted for Mentorship';
+    case 'ai_processing':
+      return 'Analyzing Holistic Growth';
+    case 'ai_completed':
+      return 'Growth Report Ready';
+    case 'ai_failed':
+      return 'Report Retry Needed';
+    case 'mentor_reviewed':
+      return 'Mentor Reviewed';
+    default:
+      return String(status).replace(/_/g, ' ');
+  }
+}
+
+export function evaluateEssayReadiness(params: {
+  topic: string;
+  booksReferenced: string;
+  content: string;
+  writtenInOwnWords: boolean;
+  readingTitles: string[];
+}): Array<{ id: string; label: string; passed: boolean; hint: string }> {
+  const words = countWords(params.content);
+  const paragraphs = params.content
+    .split(/\n{2,}|\r\n\r\n/)
+    .map((p) => p.trim())
+    .filter(Boolean).length;
+  const lower = params.content.toLowerCase().replace(/\blearnt\b/g, 'learned');
+  const hasReasoning =
+    /\b(because|since|due to|therefore|however|although|though|despite|instead|for example|for instance|such as|learned|realized|understood|noticed|taught me|conclusion|going forward)\b/i.test(
+      lower
+    );
+  const refTokens = `${params.booksReferenced} ${params.readingTitles.join(' ')}`
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-z0-9]/g, ''))
+    .filter((w) => w.length >= 4);
+  const connectsReading =
+    refTokens.some((t) => lower.includes(t) || (t.length >= 6 && lower.includes(t.slice(0, -2)))) ||
+    /\b(book|author|chapter|video|lecture|story|biography|read|reading)\b/i.test(lower);
+
+  return [
+    {
+      id: 'topic',
+      label: 'Clear topic & book/video list entered',
+      passed: params.topic.trim().length >= 3 && params.booksReferenced.trim().length >= 2,
+      hint: 'Enter your essay topic and books/videos referenced.',
+    },
+    {
+      id: 'length',
+      label: `Thoughtful depth (${words} words, ${paragraphs} paragraph${paragraphs === 1 ? '' : 's'})`,
+      passed: words >= 120 && paragraphs >= 2,
+      hint: 'Aim for 150+ words organized into 2–4 clear paragraphs.',
+    },
+    {
+      id: 'reasoning',
+      label: 'Includes human reasoning, examples & reflection',
+      passed: hasReasoning,
+      hint: 'Add natural reasoning like "because", "for example", "however", or "I realized".',
+    },
+    {
+      id: 'reading',
+      label: 'Connects Section 6 book or video learnings inside essay',
+      passed: connectsReading,
+      hint: 'Mention at least one idea from a book or video you explored this month.',
+    },
+    {
+      id: 'ownWords',
+      label: 'Confirmed written in your own words',
+      passed: params.writtenInOwnWords,
+      hint: 'Check the own-words declaration below.',
+    },
+  ];
+}
+
+export function buildLiveEssaySuggestions(params: {
+  topic: string;
+  booksReferenced: string;
+  content: string;
+  writtenInOwnWords: boolean;
+  readingTitles: string[];
+}): { headline: string; primarySuggestion: string; secondarySuggestion: string } {
+  const words = countWords(params.content);
+  const paragraphs = params.content
+    .split(/\n{2,}|\r\n\r\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const sentences = params.content
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const longSent = sentences.find((s) => countWords(s) > 32);
+  const lower = params.content.toLowerCase();
+  const vagueHit = ['a lot of', 'lots of', 'very good', 'very nice', 'things like that', 'many things'].find((p) =>
+    lower.includes(p)
+  );
+  const checks = evaluateEssayReadiness(params);
+  const readingCheck = checks.find((c) => c.id === 'reading');
+  const reasoningCheck = checks.find((c) => c.id === 'reasoning');
+  const readingTitle = params.readingTitles[0] || params.booksReferenced || 'your Section 6 reading';
+  const topicLabel = params.topic.trim() || 'your chosen topic';
+  const firstLine = sentences[0] ? (sentences[0].length > 65 ? `${sentences[0].slice(0, 62).trim()}…` : sentences[0]) : '';
+
+  if (words < 40) {
+    return {
+      headline: 'Start with a natural opening hook',
+      primarySuggestion: `Begin by writing 2–3 simple lines about why "${topicLabel}" matters to you personally this month.`,
+      secondarySuggestion:
+        'Strategy: (1) Write why this topic matters to you. (2) Tell 1 real story from your week. (3) Add 1 lesson from your book/video. (4) End with 1 habit for next month.',
+    };
+  }
+
+  if (paragraphs.length < 2 || words < 140) {
+    return {
+      headline: 'Give your thoughts room across paragraphs',
+      primarySuggestion: `Break your ${words}-word draft on "${topicLabel}" into 3–4 short paragraphs so your opening idea${
+        firstLine ? ` ("${firstLine}")` : ''
+      }, real-life example, and ending each stand out clearly.`,
+      secondarySuggestion: !readingCheck?.passed
+        ? `Strategy: (1) Press Enter to separate your paragraphs. (2) Add one real example starting with "For example, when I...". (3) In Paragraph 3, connect "${readingTitle}".`
+        : 'Strategy: (1) Keep one main idea per paragraph. (2) Add a real moment from your week in Paragraph 2. (3) End with one simple habit for next month.',
+    };
+  }
+
+  if (!readingCheck?.passed) {
+    return {
+      headline: 'Bridge your essay with your reading',
+      primarySuggestion: `Your personal thoughts on "${topicLabel}" are taking shape—now connect one idea from "${readingTitle}" directly inside a middle paragraph.`,
+      secondarySuggestion: `Strategy: (1) Pick 1 simple lesson from "${readingTitle}". (2) Write "In ${readingTitle}, I noticed..." in Paragraph 3. (3) Explain in 1 line how it helped your week.`,
+    };
+  }
+
+  if (!reasoningCheck?.passed) {
+    return {
+      headline: 'Deepen the "why" behind your story',
+      primarySuggestion: `You shared good points on "${topicLabel}". Adding simple words like "because", "for example", or "however" will help readers understand why it mattered to you.`,
+      secondarySuggestion: longSent
+        ? 'Strategy: (1) Add "because..." after your main point. (2) Split any 30+ word sentence into two short lines. (3) End with 1 clear lesson.'
+        : 'Strategy: (1) After a key sentence, add "For example, this month I...". (2) Add one honest "However, at first it was hard because...". (3) End with one next-month step.',
+    };
+  }
+
+  if (longSent) {
+    return {
+      headline: 'Polish sentence rhythm for effortless reading',
+      primarySuggestion: `One sentence in your "${topicLabel}" draft runs past 32 words—breaking long lines into two shorter sentences makes your idea much easier to read.`,
+      secondarySuggestion: !params.writtenInOwnWords
+        ? 'Strategy: (1) Read your draft out loud once. (2) Put a full stop wherever you take a breath. (3) Tick the own-words box below when ready.'
+        : 'Strategy: (1) Read your draft out loud once. (2) Split the longest sentence into two simple lines. (3) Check that your ending gives one clear takeaway.',
+    };
+  }
+
+  if (vagueHit) {
+    return {
+      headline: 'Make your words sharper and more specific',
+      primarySuggestion: `Your draft on "${topicLabel}" has good flow—replacing "${vagueHit}" with one exact number, subject, or moment from your week will make it sound even more real.`,
+      secondarySuggestion:
+        'Strategy: (1) Spot general words like "a lot of" or "very good". (2) Swap them for one specific example you lived this month. (3) Read your ending aloud once.',
+    };
+  }
+
+  return {
+    headline: 'Strong, thoughtful draft ready for review',
+    primarySuggestion: `Your essay on "${topicLabel}" connects your real experience and "${readingTitle}" clearly—try adding one short "However..." reflection to show both sides of an idea.`,
+    secondarySuggestion: !params.writtenInOwnWords
+      ? 'Strategy: Your flow and reading link are strong—review your closing takeaway and tick the own-words box below.'
+      : 'Strategy: Your voice reads clearly and naturally—one brief counter-thought before your conclusion will make it stand out even more.',
+  };
+}
+
+export function createEmptyMteDraft(params: {
+  id: string;
+  studentId: string;
+  studentName: string;
+  assignedMentorId?: string;
+  cycleId: string;
+  academicYear: string;
+  month: number;
+  monthLabel: string;
+  previousGoals?: Array<string | PreviousGoalCarryover>;
+}): Omit<MteSubmission, 'createdAt' | 'updatedAt'> {
+  return {
+    id: params.id,
+    studentId: params.studentId,
+    studentName: params.studentName,
+    assignedMentorId: params.assignedMentorId || '',
+    cycleId: params.cycleId,
+    academicYear: params.academicYear,
+    month: params.month,
+    monthLabel: params.monthLabel,
+    status: 'draft',
+    completedSections: [],
+    xpEarned: 0,
+    aiJobStatus: 'idle',
+    aiJobError: '',
+    submittedAt: '',
+    academicProgress: {
+      subjects: [{ subjectName: '', selfAssessment: 7, justification: '' }],
+      vacationOrStudyPlanNotes: '',
+      realLifeProjectTitle: '',
+      realLifeProjectProgress: '',
+      extraEnglishActivities: '',
+      extraEnglishReflection: '',
+    },
+    coCurricular: {
+      activities: [{ activityName: '', category: 'Sports / Cultural / Club', participationAndProgress: '' }],
+      overallPlan: '',
+    },
+    financialRequirements: {
+      hasRequirement: false,
+      entries: [
+        { monthWindow: 'Month 1', purpose: '', amountInr: 0, notes: '' },
+        { monthWindow: 'Month 2', purpose: '', amountInr: 0, notes: '' },
+        { monthWindow: 'Month 3', purpose: '', amountInr: 0, notes: '' },
+      ],
+      earlierReceiptsSubmittedDate: '',
+      voucherRemarks: '',
+    },
+    difficulties: {
+      hasDifficultiesToShare: false,
+      socialOrFamilyDifficulties: '',
+      academicOrOtherDifficulties: '',
+      supportRequired: '',
+    },
+    examResults: {
+      noExamsThisMonth: false,
+      exams: [
+        {
+          examName: '',
+          examCategory: 'Regular College / University',
+          examDate: '',
+          marksOrGrade: '',
+          maxMarksOrScale: '',
+          reflection: '',
+        },
+      ],
+    },
+    readingRecords: {
+      ladderItems: [{ title: '', mediaType: 'Book', isLadder: true, ladderStatus: 'In Progress', reviewSummary: '' }],
+      otherItems: [{ title: '', mediaType: 'Book', isLadder: false, ladderStatus: 'Completed', reviewSummary: '' }],
+    },
+    habits: {
+      exerciseRoutine: '',
+      exerciseDaysPerWeek: 3,
+      sleepSchedule: '',
+      averageSleepHours: 7,
+      eatHabits: '',
+      overallHabitReflection: '',
+    },
+    socialLearning: {
+      connections: [{ personNameOrInitials: '', context: '', whatYouLearnt: '' }],
+    },
+    essay: {
+      topic: '',
+      booksReferenced: '',
+      content: '',
+      wordCount: 0,
+      writtenInOwnWords: false,
+    },
+    actionPlan: {
+      previousMonthGoalsReview: (params.previousGoals || []).map((goalItem) => {
+        const goalTitle = typeof goalItem === 'string' ? goalItem : goalItem.goalTitle;
+        const status = typeof goalItem === 'string' ? undefined : goalItem.status;
+        const completionStatus: 'Completed' | 'Partially Completed' | 'Not Completed' =
+          status === 'completed'
+            ? 'Completed'
+            : status === 'planned'
+            ? 'Not Completed'
+            : 'Partially Completed';
+        return {
+          previousGoal: goalTitle,
+          completionStatus,
+          reflection: '',
+        };
+      }),
+      comingMonthGoals: [{ goalTitle: '', category: 'Academic', measurableStep: '', targetDate: '', status: 'planned' }],
+    },
+  };
+}
+
+export function evaluateCompletedSections(sub: Partial<MteSubmission>): {
+  completedSections: number[];
+  xpEarned: number;
+} {
+  const completed: number[] = [];
+
+  if (
+    sub.academicProgress &&
+    sub.academicProgress.subjects.some((s) => s.subjectName.trim().length > 0 && s.justification.trim().length >= 5) &&
+    sub.academicProgress.realLifeProjectTitle.trim().length >= 2 &&
+    sub.academicProgress.extraEnglishActivities.trim().length >= 3
+  ) {
+    completed.push(1);
+  }
+
+  if (
+    sub.coCurricular &&
+    (sub.coCurricular.overallPlan.trim().length >= 3 ||
+      sub.coCurricular.activities.some((a) => a.activityName.trim().length >= 2))
+  ) {
+    completed.push(2);
+  }
+
+  if (
+    sub.financialRequirements &&
+    (!sub.financialRequirements.hasRequirement ||
+      sub.financialRequirements.entries.some((e) => e.purpose.trim().length > 0) ||
+      sub.financialRequirements.earlierReceiptsSubmittedDate.trim().length > 0)
+  ) {
+    completed.push(3);
+  }
+
+  if (
+    sub.difficulties &&
+    (!sub.difficulties.hasDifficultiesToShare ||
+      sub.difficulties.socialOrFamilyDifficulties.trim().length > 0 ||
+      sub.difficulties.academicOrOtherDifficulties.trim().length > 0 ||
+      sub.difficulties.supportRequired.trim().length > 0)
+  ) {
+    completed.push(4);
+  }
+
+  if (
+    sub.examResults &&
+    (sub.examResults.noExamsThisMonth ||
+      sub.examResults.exams.some((e) => e.examName.trim().length > 0 && e.marksOrGrade.trim().length > 0))
+  ) {
+    completed.push(5);
+  }
+
+  if (
+    sub.readingRecords &&
+    (sub.readingRecords.ladderItems.some((i) => i.title.trim().length > 0) ||
+      sub.readingRecords.otherItems.some((i) => i.title.trim().length > 0))
+  ) {
+    completed.push(6);
+  }
+
+  if (
+    sub.habits &&
+    sub.habits.exerciseRoutine.trim().length >= 3 &&
+    sub.habits.sleepSchedule.trim().length >= 3 &&
+    sub.habits.eatHabits.trim().length >= 3
+  ) {
+    completed.push(7);
+  }
+
+  if (
+    sub.socialLearning &&
+    sub.socialLearning.connections.some((c) => c.personNameOrInitials.trim().length > 0 && c.whatYouLearnt.trim().length >= 5)
+  ) {
+    completed.push(8);
+  }
+
+  if (
+    sub.essay &&
+    sub.essay.topic.trim().length >= 3 &&
+    sub.essay.content.trim().length >= 100 &&
+    sub.essay.writtenInOwnWords
+  ) {
+    completed.push(9);
+  }
+
+  if (
+    sub.actionPlan &&
+    sub.actionPlan.comingMonthGoals.some((g) => g.goalTitle.trim().length >= 3 && g.measurableStep.trim().length >= 3)
+  ) {
+    completed.push(10);
+  }
+
+  if (sub.status === 'mentor_reviewed' || Boolean(sub.mentorCommentsSummary)) {
+    completed.push(11);
+  }
+
+  // Strictly sum XP ONLY for non-sensitive educational missions (Sections 3 and 4 have xpValue === 0)
+  let xpEarned = 0;
+  for (const mission of MTE_MISSIONS) {
+    if (completed.includes(mission.sectionNumber)) {
+      xpEarned += mission.xpValue;
+    }
+  }
+
+  return { completedSections: completed, xpEarned };
+}
+
+export type GrowthDimensionKey =
+  | 'essayScore'
+  | 'academicScore'
+  | 'intellectualScore'
+  | 'communicationScore'
+  | 'readingScore'
+  | 'personalScore'
+  | 'mentorOverallScore';
+
+export type GrowthDirection = 'increasing' | 'decreasing' | 'steady' | 'baseline';
+
+export interface GrowthDimensionDefinition {
+  key: GrowthDimensionKey;
+  label: string;
+  color: string;
+}
+
+export const GROWTH_DIMENSIONS: GrowthDimensionDefinition[] = [
+  { key: 'essayScore', label: 'Essay', color: '#B4690E' },
+  { key: 'academicScore', label: 'Academic', color: '#0F5C4D' },
+  { key: 'intellectualScore', label: 'Intellectual', color: '#2563EB' },
+  { key: 'communicationScore', label: 'Communication', color: '#0891B2' },
+  { key: 'readingScore', label: 'Reading', color: '#059669' },
+  { key: 'personalScore', label: 'Habits', color: '#7C3AED' },
+];
+
+export interface GrowthDimensionComparison {
+  key: GrowthDimensionKey;
+  label: string;
+  color: string;
+  currentScore: number;
+  previousScore: number | null;
+  delta: number | null;
+  direction: GrowthDirection;
+}
+
+export interface GrowthTrendRow {
+  submissionId: string;
+  monthLabel: string;
+  academicYear: string;
+  month: number;
+  essayScore: number;
+  academicScore: number;
+  intellectualScore: number;
+  communicationScore: number;
+  readingScore: number;
+  personalScore: number;
+  mentorOverallScore?: number;
+  deltas: Partial<Record<GrowthDimensionKey, { delta: number | null; direction: GrowthDirection }>>;
+}
+
+function roundOneDecimal(value: number): number {
+  const rounded = Number(value.toFixed(1));
+  return rounded === 0 ? 0 : rounded;
+}
+
+function resolveDirection(current: number, previous: number | null): {
+  delta: number | null;
+  direction: GrowthDirection;
+} {
+  if (previous === null) {
+    return { delta: null, direction: 'baseline' };
+  }
+  const delta = roundOneDecimal(current - previous);
+  const direction: GrowthDirection =
+    delta > 0 ? 'increasing' : delta < 0 ? 'decreasing' : 'steady';
+  return { delta, direction };
+}
+
+export function buildGrowthComparisonData(
+  metrics: GrowthMetric[],
+  options?: { currentSubmissionId?: string; previousSubmissionId?: string }
+): {
+  sortedMetrics: GrowthMetric[];
+  previousMetric: GrowthMetric | null;
+  currentMetric: GrowthMetric | null;
+  dimensions: GrowthDimensionComparison[];
+  increasingCount: number;
+  decreasingCount: number;
+  steadyCount: number;
+  trendRows: GrowthTrendRow[];
+} {
+  const sortedMetrics = [...metrics].sort(
+    (a, b) => a.academicYear.localeCompare(b.academicYear) || a.month - b.month
+  );
+
+  if (sortedMetrics.length === 0) {
+    return {
+      sortedMetrics: [],
+      previousMetric: null,
+      currentMetric: null,
+      dimensions: [],
+      increasingCount: 0,
+      decreasingCount: 0,
+      steadyCount: 0,
+      trendRows: [],
+    };
+  }
+
+  const currentIdx = options?.currentSubmissionId
+    ? sortedMetrics.findIndex((m) => m.submissionId === options.currentSubmissionId)
+    : sortedMetrics.length - 1;
+  const resolvedCurrentIdx = currentIdx >= 0 ? currentIdx : sortedMetrics.length - 1;
+  const currentMetric = sortedMetrics[resolvedCurrentIdx];
+
+  let previousMetric: GrowthMetric | null = null;
+  if (options?.previousSubmissionId) {
+    const prevIdx = sortedMetrics.findIndex((m) => m.submissionId === options.previousSubmissionId);
+    if (prevIdx >= 0 && prevIdx !== resolvedCurrentIdx) {
+      previousMetric = sortedMetrics[prevIdx];
+    }
+  }
+  if (!previousMetric && resolvedCurrentIdx > 0) {
+    previousMetric = sortedMetrics[resolvedCurrentIdx - 1];
+  }
+
+  const activeDefinitions: GrowthDimensionDefinition[] = [...GROWTH_DIMENSIONS];
+  if (typeof currentMetric.mentorOverallScore === 'number') {
+    activeDefinitions.push({
+      key: 'mentorOverallScore',
+      label: 'Mentor Rating',
+      color: '#DB2777',
+    });
+  }
+
+  const dimensions: GrowthDimensionComparison[] = activeDefinitions.map((def) => {
+    const rawCur = currentMetric[def.key];
+    const currentScore = roundOneDecimal(typeof rawCur === 'number' ? rawCur : 0);
+    const rawPrev = previousMetric ? previousMetric[def.key] : undefined;
+    const previousScore =
+      previousMetric && typeof rawPrev === 'number' ? roundOneDecimal(rawPrev) : null;
+    const { delta, direction } = resolveDirection(currentScore, previousScore);
+
+    return {
+      key: def.key,
+      label: def.label,
+      color: def.color,
+      currentScore,
+      previousScore,
+      delta,
+      direction,
+    };
+  });
+
+  const increasingCount = dimensions.filter((d) => d.direction === 'increasing').length;
+  const decreasingCount = dimensions.filter((d) => d.direction === 'decreasing').length;
+  const steadyCount = dimensions.filter((d) => d.direction === 'steady').length;
+
+  const trendRows: GrowthTrendRow[] = sortedMetrics.map((m, idx) => {
+    const prev = idx > 0 ? sortedMetrics[idx - 1] : null;
+    const deltas: Partial<Record<GrowthDimensionKey, { delta: number | null; direction: GrowthDirection }>> = {};
+    for (const def of GROWTH_DIMENSIONS) {
+      const curVal = roundOneDecimal(Number(m[def.key] ?? 0));
+      const prevVal = prev ? roundOneDecimal(Number(prev[def.key] ?? 0)) : null;
+      deltas[def.key] = resolveDirection(curVal, prevVal);
+    }
+    if (typeof m.mentorOverallScore === 'number') {
+      const prevMentor =
+        prev && typeof prev.mentorOverallScore === 'number'
+          ? roundOneDecimal(prev.mentorOverallScore)
+          : null;
+      deltas.mentorOverallScore = resolveDirection(roundOneDecimal(m.mentorOverallScore), prevMentor);
+    }
+
+    return {
+      submissionId: m.submissionId,
+      monthLabel: m.monthLabel,
+      academicYear: m.academicYear,
+      month: m.month,
+      essayScore: roundOneDecimal(m.essayScore),
+      academicScore: roundOneDecimal(m.academicScore),
+      intellectualScore: roundOneDecimal(m.intellectualScore),
+      communicationScore: roundOneDecimal(m.communicationScore),
+      readingScore: roundOneDecimal(m.readingScore),
+      personalScore: roundOneDecimal(m.personalScore),
+      ...(typeof m.mentorOverallScore === 'number'
+        ? { mentorOverallScore: roundOneDecimal(m.mentorOverallScore) }
+        : {}),
+      deltas,
+    };
+  });
+
+  return {
+    sortedMetrics,
+    previousMetric,
+    currentMetric,
+    dimensions,
+    increasingCount,
+    decreasingCount,
+    steadyCount,
+    trendRows,
+  };
+}
+

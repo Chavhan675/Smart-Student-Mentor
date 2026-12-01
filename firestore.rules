@@ -1,0 +1,821 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Helpers
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == '2023bcs072@sggs.ac.in';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(email) {
+      return email is string && email.size() >= 3 && email.size() <= 256;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // =========================================================================
+    // Validation Blueprints
+    // =========================================================================
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 256
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.role in ['student', 'mentor', 'foundation_member', 'admin']
+        && data.status in ['active', 'pending', 'suspended']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 256
+        && isValidId(data.grantedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStudentProfile(data) {
+      return data.keys().hasAll(['uid', 'studentId', 'fullName', 'institution', 'courseOrGrade', 'academicYear', 'xpPoints', 'currentStreak', 'badges', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'studentId', 'fullName', 'enrollmentCode', 'institution', 'courseOrGrade', 'academicYear', 'city', 'guardianContact', 'assignedMentorId', 'assignedMentorName', 'xpPoints', 'currentStreak', 'badges', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidId(data.studentId)
+        && data.uid == data.studentId
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && (!('enrollmentCode' in data) || (data.enrollmentCode is string && data.enrollmentCode.size() <= 40))
+        && data.institution is string && data.institution.size() >= 1 && data.institution.size() <= 160
+        && data.courseOrGrade is string && data.courseOrGrade.size() >= 1 && data.courseOrGrade.size() <= 120
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20
+        && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && (!('guardianContact' in data) || (data.guardianContact is string && data.guardianContact.size() <= 40))
+        && (!('assignedMentorId' in data) || (data.assignedMentorId is string && data.assignedMentorId.size() <= 128))
+        && (!('assignedMentorName' in data) || (data.assignedMentorName is string && data.assignedMentorName.size() <= 120))
+        && data.xpPoints is number && data.xpPoints >= 0 && data.xpPoints <= 1000000
+        && data.currentStreak is number && data.currentStreak >= 0 && data.currentStreak <= 500
+        && data.badges is list && data.badges.size() <= 30
+        && (data.badges.size() == 0 || data.badges[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMentorProfile(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'expertise', 'maxStudents', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'expertise', 'organizationUnit', 'bio', 'maxStudents', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.expertise is string && data.expertise.size() >= 1 && data.expertise.size() <= 160
+        && (!('organizationUnit' in data) || (data.organizationUnit is string && data.organizationUnit.size() <= 120))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000))
+        && data.maxStudents is number && data.maxStudents >= 1 && data.maxStudents <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMentorInvite(data) {
+      return data.keys().hasAll(['email', 'intendedRole', 'invitedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'intendedRole', 'invitedBy', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 256
+        && data.intendedRole in ['mentor', 'foundation_member', 'admin']
+        && isValidId(data.invitedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRoleRequest(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'requestedRole', 'justification', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'requestedRole', 'justification', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 256
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.requestedRole in ['mentor', 'foundation_member']
+        && data.justification is string && data.justification.size() >= 5 && data.justification.size() <= 600
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMteCycle(data) {
+      return data.keys().hasAll(['id', 'academicYear', 'month', 'monthLabel', 'title', 'status', 'dueDate', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'academicYear', 'month', 'monthLabel', 'title', 'instructions', 'status', 'dueDate', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20
+        && data.month is number && data.month >= 1 && data.month <= 12
+        && data.monthLabel is string && data.monthLabel.size() >= 3 && data.monthLabel.size() <= 40
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 140
+        && (!('instructions' in data) || (data.instructions is string && data.instructions.size() <= 2000))
+        && data.status in ['draft', 'published', 'closed']
+        && data.dueDate is string && data.dueDate.size() >= 4 && data.dueDate.size() <= 20
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMteSubmission(data) {
+      return data.keys().hasAll([
+          'id', 'studentId', 'studentName', 'cycleId', 'academicYear', 'month', 'monthLabel',
+          'status', 'completedSections', 'xpEarned', 'aiJobStatus',
+          'academicProgress', 'coCurricular', 'financialRequirements', 'difficulties',
+          'examResults', 'readingRecords', 'habits', 'socialLearning', 'essay', 'actionPlan',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'studentId', 'studentName', 'assignedMentorId', 'cycleId', 'academicYear', 'month', 'monthLabel',
+          'status', 'completedSections', 'xpEarned', 'aiJobStatus', 'aiJobError', 'submittedAt',
+          'academicProgress', 'coCurricular', 'financialRequirements', 'difficulties',
+          'examResults', 'readingRecords', 'habits', 'socialLearning', 'essay', 'actionPlan',
+          'mentorCommentsSummary', 'supportStatus', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120
+        && (!('assignedMentorId' in data) || (data.assignedMentorId is string && data.assignedMentorId.size() <= 128))
+        && isValidId(data.cycleId)
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20
+        && data.month is number && data.month >= 1 && data.month <= 12
+        && data.monthLabel is string && data.monthLabel.size() >= 3 && data.monthLabel.size() <= 40
+        && data.status in ['draft', 'submitted', 'ai_processing', 'ai_completed', 'ai_failed', 'mentor_reviewed']
+        && data.completedSections is list && data.completedSections.size() <= 11
+        && (data.completedSections.size() == 0 || data.completedSections[0] is number)
+        && data.xpEarned is number && data.xpEarned >= 0 && data.xpEarned <= 5000
+        && data.aiJobStatus in ['idle', 'queued', 'processing', 'completed', 'failed']
+        && (!('aiJobError' in data) || (data.aiJobError is string && data.aiJobError.size() <= 500))
+        && (!('submittedAt' in data) || (data.submittedAt is string && data.submittedAt.size() <= 40))
+        && data.academicProgress is map
+        && data.coCurricular is map
+        && data.financialRequirements is map
+        && data.difficulties is map
+        && data.examResults is map
+        && data.readingRecords is map
+        && data.habits is map
+        && data.socialLearning is map
+        && data.essay is map
+        && data.actionPlan is map
+        && (!('mentorCommentsSummary' in data) || data.mentorCommentsSummary is map)
+        && (!('supportStatus' in data) || data.supportStatus is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiFeedbackReport(data) {
+      return data.keys().hasAll(['id', 'submissionId', 'studentId', 'academicYear', 'month', 'monthLabel', 'version', 'provider', 'modelUsed', 'status', 'structuredAnalysis', 'narrativeReport', 'createdAt'])
+        && data.keys().hasOnly(['id', 'submissionId', 'studentId', 'assignedMentorId', 'academicYear', 'month', 'monthLabel', 'version', 'provider', 'modelUsed', 'status', 'structuredAnalysis', 'narrativeReport', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.submissionId)
+        && isValidId(data.studentId)
+        && (!('assignedMentorId' in data) || (data.assignedMentorId is string && data.assignedMentorId.size() <= 128))
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20
+        && data.month is number && data.month >= 1 && data.month <= 12
+        && data.monthLabel is string && data.monthLabel.size() >= 3 && data.monthLabel.size() <= 40
+        && data.version is number && data.version >= 1 && data.version <= 100
+        && data.provider in ['guruji-builtin', 'gemini']
+        && data.modelUsed is string && data.modelUsed.size() >= 1 && data.modelUsed.size() <= 80
+        && data.status in ['completed', 'failed']
+        && data.structuredAnalysis is map
+        && data.narrativeReport is map
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMentorFeedback(data) {
+      return data.keys().hasAll(['id', 'submissionId', 'studentId', 'mentorId', 'mentorName', 'academicYear', 'month', 'monthLabel', 'version', 'published', 'reviewStatus', 'ratings', 'observations', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'submissionId', 'studentId', 'mentorId', 'mentorName', 'academicYear', 'month', 'monthLabel', 'version', 'published', 'reviewStatus', 'ratings', 'observations', 'strengths', 'improvementAreas', 'practicalActions', 'concludingMessage', 'publishedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.submissionId)
+        && isValidId(data.studentId)
+        && isValidId(data.mentorId)
+        && data.mentorName is string && data.mentorName.size() >= 1 && data.mentorName.size() <= 120
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20
+        && data.month is number && data.month >= 1 && data.month <= 12
+        && data.monthLabel is string && data.monthLabel.size() >= 3 && data.monthLabel.size() <= 40
+        && data.version is number && data.version >= 1 && data.version <= 100
+        && data.published is bool
+        && data.reviewStatus in ['draft', 'published']
+        && data.ratings is map
+        && data.observations is string && data.observations.size() >= 1 && data.observations.size() <= 4000
+        && (!('strengths' in data) || (data.strengths is string && data.strengths.size() <= 2500))
+        && (!('improvementAreas' in data) || (data.improvementAreas is string && data.improvementAreas.size() <= 2500))
+        && (!('practicalActions' in data) || (data.practicalActions is string && data.practicalActions.size() <= 2500))
+        && (!('concludingMessage' in data) || (data.concludingMessage is string && data.concludingMessage.size() <= 2000))
+        && (!('publishedAt' in data) || (data.publishedAt is string && data.publishedAt.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGrowthMetric(data) {
+      return data.keys().hasAll(['id', 'studentId', 'submissionId', 'academicYear', 'month', 'monthLabel', 'academicScore', 'intellectualScore', 'communicationScore', 'personalScore', 'readingScore', 'essayScore', 'booksCompleted', 'actionPlanCompletionRate', 'wordCount', 'createdAt'])
+        && data.keys().hasOnly(['id', 'studentId', 'assignedMentorId', 'submissionId', 'academicYear', 'month', 'monthLabel', 'academicScore', 'intellectualScore', 'communicationScore', 'personalScore', 'readingScore', 'essayScore', 'mentorOverallScore', 'booksCompleted', 'actionPlanCompletionRate', 'wordCount', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.studentId)
+        && (!('assignedMentorId' in data) || (data.assignedMentorId is string && data.assignedMentorId.size() <= 128))
+        && isValidId(data.submissionId)
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20
+        && data.month is number && data.month >= 1 && data.month <= 12
+        && data.monthLabel is string && data.monthLabel.size() >= 3 && data.monthLabel.size() <= 40
+        && data.academicScore is number && data.academicScore >= 0 && data.academicScore <= 10
+        && data.intellectualScore is number && data.intellectualScore >= 0 && data.intellectualScore <= 10
+        && data.communicationScore is number && data.communicationScore >= 0 && data.communicationScore <= 10
+        && data.personalScore is number && data.personalScore >= 0 && data.personalScore <= 10
+        && data.readingScore is number && data.readingScore >= 0 && data.readingScore <= 10
+        && data.essayScore is number && data.essayScore >= 0 && data.essayScore <= 10
+        && (!('mentorOverallScore' in data) || (data.mentorOverallScore is number && data.mentorOverallScore >= 0 && data.mentorOverallScore <= 10))
+        && data.booksCompleted is number && data.booksCompleted >= 0 && data.booksCompleted <= 200
+        && data.actionPlanCompletionRate is number && data.actionPlanCompletionRate >= 0 && data.actionPlanCompletionRate <= 100
+        && data.wordCount is number && data.wordCount >= 0 && data.wordCount <= 50000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPrivateDocument(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'studentId', 'storagePath', 'fileName', 'mimeType', 'sizeBytes', 'dataBase64', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'studentId', 'assignedMentorId', 'submissionId', 'storagePath', 'fileName', 'mimeType', 'sizeBytes', 'dataBase64', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isValidId(data.studentId)
+        && (!('assignedMentorId' in data) || (data.assignedMentorId is string && data.assignedMentorId.size() <= 128))
+        && (!('submissionId' in data) || (data.submissionId is string && data.submissionId.size() <= 128))
+        && data.storagePath is string && data.storagePath.size() >= 5 && data.storagePath.size() <= 260
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160
+        && data.mimeType in ['application/pdf', 'image/png', 'image/jpeg', 'text/plain']
+        && data.sizeBytes is number && data.sizeBytes > 0 && data.sizeBytes <= 700000
+        && data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 950000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientId', 'senderId', 'type', 'title', 'message', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'recipientId', 'senderId', 'type', 'title', 'message', 'relatedSubmissionId', 'read', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.recipientId)
+        && isValidId(data.senderId)
+        && data.type in ['mte_submitted', 'ai_report_ready', 'mentor_feedback_published', 'mentor_assigned', 'cycle_published', 'cycle_reminder', 'support_status_updated', 'mte_message']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 600
+        && (!('relatedSubmissionId' in data) || (data.relatedSubmissionId is string && data.relatedSubmissionId.size() <= 128))
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFoundationSettings(data) {
+      return data.keys().hasAll(['organizationName', 'aiProvider', 'aiModel', 'currentAcademicYear', 'allowSelfRegistration', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['organizationName', 'aiProvider', 'aiModel', 'currentAcademicYear', 'allowSelfRegistration', 'updatedBy', 'updatedAt'])
+        && data.organizationName is string && data.organizationName.size() >= 2 && data.organizationName.size() <= 160
+        && data.aiProvider in ['guruji-builtin', 'gemini']
+        && data.aiModel in ['guruji-mentor-v1', 'guruji-mentor-deep', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+        && data.currentAcademicYear is string && data.currentAcademicYear.size() >= 4 && data.currentAcademicYear.size() <= 20
+        && data.allowSelfRegistration is bool
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorId', 'actorEmail', 'actorRole', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorId', 'actorEmail', 'actorRole', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.actorId)
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 256
+        && data.actorRole in ['student', 'mentor', 'foundation_member', 'admin']
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 80
+        && data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 60
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.details is string && data.details.size() <= 600
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMentoringSession(data) {
+      return data.keys().hasAll(['id', 'studentId', 'mentorId', 'mentorName', 'sessionDate', 'mode', 'summary', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'studentId', 'mentorId', 'mentorName', 'sessionDate', 'mode', 'summary', 'nextFollowUpDate', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.studentId)
+        && isValidId(data.mentorId)
+        && data.mentorName is string && data.mentorName.size() >= 1 && data.mentorName.size() <= 120
+        && data.sessionDate is string && data.sessionDate.size() >= 4 && data.sessionDate.size() <= 20
+        && data.mode in ['In-Person', 'Video Call', 'Phone Call']
+        && data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 2000
+        && (!('nextFollowUpDate' in data) || (data.nextFollowUpDate is string && data.nextFollowUpDate.size() <= 20))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMteMessage(data) {
+      return data.keys().hasAll(['id', 'submissionId', 'studentId', 'authorId', 'authorName', 'authorRole', 'message', 'createdAt'])
+        && data.keys().hasOnly(['id', 'submissionId', 'studentId', 'assignedMentorId', 'authorId', 'authorName', 'authorRole', 'message', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.submissionId)
+        && isValidId(data.studentId)
+        && (!('assignedMentorId' in data) || (data.assignedMentorId is string && data.assignedMentorId.size() <= 128))
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.authorRole in ['student', 'mentor', 'foundation_member', 'admin']
+        && data.message is string && data.message.size() >= 2 && data.message.size() <= 1500
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(userId) && isVerifiedUser()
+        && isValidUserAccount(incoming())
+        && request.auth.uid == userId
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isBootstrapAdmin() ||
+          (incoming().role == 'student' && incoming().status == 'active') ||
+          (
+            exists(/databases/$(database)/documents/mentor_invites/$(request.auth.token.email))
+            && incoming().role == get(/databases/$(database)/documents/mentor_invites/$(request.auth.token.email)).data.intendedRole
+            && incoming().status == 'active'
+          )
+        );
+      allow update: if isValidId(userId) && isVerifiedUser()
+        && isValidUserAccount(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == userId
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(adminId) && isVerifiedUser()
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == adminId
+            && isBootstrapAdmin()
+            && incoming().uid == request.auth.uid
+            && incoming().grantedBy == request.auth.uid
+          )
+        );
+      allow update, delete: if isValidId(adminId) && isBootstrapAdmin();
+    }
+
+    match /student_profiles/{studentId} {
+      allow get: if isValidId(studentId) && isSignedIn() && (
+        request.auth.uid == studentId ||
+        existing().assignedMentorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isBootstrapAdmin() || (
+        isSignedIn() && (
+          resource.data.uid == request.auth.uid ||
+          resource.data.assignedMentorId == request.auth.uid
+        )
+      );
+      allow create: if isValidId(studentId) && isVerifiedUser()
+        && isValidStudentProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (request.auth.uid == studentId && incoming().uid == request.auth.uid && (!('assignedMentorId' in incoming()) || incoming().assignedMentorId == '')) ||
+          isAdmin()
+        );
+      allow update: if isValidId(studentId) && isVerifiedUser()
+        && isValidStudentProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().studentId == existing().studentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == studentId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'enrollmentCode', 'institution', 'courseOrGrade', 'academicYear', 'city', 'guardianContact', 'xpPoints', 'currentStreak', 'badges', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(studentId) && isAdmin();
+    }
+
+    match /mentor_profiles/{mentorId} {
+      allow get: if isValidId(mentorId) && isSignedIn() && (request.auth.uid == mentorId || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(mentorId) && isVerifiedUser()
+        && isValidMentorProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == mentorId
+            && incoming().uid == request.auth.uid
+            && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['mentor', 'admin']
+          )
+        );
+      allow update: if isValidId(mentorId) && isVerifiedUser()
+        && isValidMentorProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == mentorId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'expertise', 'organizationUnit', 'bio', 'maxStudents', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(mentorId) && isAdmin();
+    }
+
+    match /mentor_invites/{inviteEmail} {
+      allow get: if isValidEmailKey(inviteEmail) && isSignedIn() && (
+        (request.auth.token.email == inviteEmail && request.auth.token.email_verified == true) ||
+        isAdmin()
+      );
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidEmailKey(inviteEmail) && isAdmin()
+        && isValidMentorInvite(incoming())
+        && incoming().email == inviteEmail
+        && incoming().createdAt == request.time;
+      allow update, delete: if isValidEmailKey(inviteEmail) && isAdmin();
+    }
+
+    match /role_requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (request.auth.uid == requestId || isAdmin());
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(requestId) && isVerifiedUser()
+        && isValidRoleRequest(incoming())
+        && request.auth.uid == requestId
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId) && isAdmin()
+        && isValidRoleRequest(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    match /mte_cycles/{cycleId} {
+      allow get: if isValidId(cycleId) && isSignedIn();
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.status == 'published');
+      allow create: if isValidId(cycleId) && isAdmin()
+        && isValidMteCycle(incoming())
+        && incoming().id == cycleId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(cycleId) && isAdmin()
+        && isValidMteCycle(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(cycleId) && isAdmin();
+    }
+
+    match /mte_submissions/{submissionId} {
+      allow get: if isValidId(submissionId) && isSignedIn() && (
+        existing().studentId == request.auth.uid ||
+        existing().assignedMentorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isBootstrapAdmin() || (
+        isSignedIn() && (
+          resource.data.studentId == request.auth.uid ||
+          resource.data.assignedMentorId == request.auth.uid
+        )
+      );
+      allow create: if isValidId(submissionId) && isVerifiedUser()
+        && isValidMteSubmission(incoming())
+        && incoming().id == submissionId
+        && incoming().studentId == request.auth.uid
+        && exists(/databases/$(database)/documents/mte_cycles/$(incoming().cycleId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().status in ['draft', 'submitted'];
+      allow update: if isValidId(submissionId) && isVerifiedUser()
+        && isValidMteSubmission(incoming())
+        && incoming().id == existing().id
+        && incoming().studentId == existing().studentId
+        && incoming().cycleId == existing().cycleId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().studentId == request.auth.uid
+            && existing().status == 'draft'
+            && incoming().status in ['draft', 'submitted']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'academicProgress', 'coCurricular', 'financialRequirements', 'difficulties',
+              'examResults', 'readingRecords', 'habits', 'socialLearning', 'essay', 'actionPlan',
+              'completedSections', 'xpEarned', 'status', 'submittedAt', 'aiJobStatus', 'aiJobError', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().studentId == request.auth.uid
+            && existing().status in ['submitted', 'ai_processing', 'ai_failed', 'ai_completed']
+            && incoming().status in ['submitted', 'ai_processing', 'ai_failed', 'ai_completed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'aiJobStatus', 'aiJobError', 'updatedAt'])
+          ) ||
+          (
+            existing().studentId == request.auth.uid
+            && existing().status in ['submitted', 'ai_processing', 'ai_completed', 'ai_failed', 'mentor_reviewed']
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['actionPlan', 'updatedAt'])
+          ) ||
+          (
+            existing().assignedMentorId == request.auth.uid
+            && existing().status in ['submitted', 'ai_processing', 'ai_completed', 'ai_failed', 'mentor_reviewed']
+            && incoming().status in ['ai_completed', 'mentor_reviewed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'mentorCommentsSummary', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(submissionId) && isAdmin();
+    }
+
+    match /ai_feedback_reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && (
+        existing().studentId == request.auth.uid ||
+        existing().assignedMentorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isBootstrapAdmin() || (
+        isSignedIn() && (
+          resource.data.studentId == request.auth.uid ||
+          resource.data.assignedMentorId == request.auth.uid
+        )
+      );
+      allow create: if isValidId(reportId) && isVerifiedUser()
+        && isValidAiFeedbackReport(incoming())
+        && incoming().id == reportId
+        && exists(/databases/$(database)/documents/mte_submissions/$(incoming().submissionId))
+        && (incoming().studentId == request.auth.uid || incoming().assignedMentorId == request.auth.uid || isAdmin())
+        && incoming().createdAt == request.time;
+      allow update, delete: if isValidId(reportId) && isAdmin();
+    }
+
+    match /mentor_feedback/{feedbackId} {
+      allow get: if isValidId(feedbackId) && isSignedIn() && (
+        existing().mentorId == request.auth.uid ||
+        (existing().studentId == request.auth.uid && existing().published == true) ||
+        isAdmin()
+      );
+      allow list: if isBootstrapAdmin() || (
+        isSignedIn() && (
+          resource.data.mentorId == request.auth.uid ||
+          (resource.data.studentId == request.auth.uid && resource.data.published == true)
+        )
+      );
+      allow create: if isValidId(feedbackId) && isVerifiedUser()
+        && isValidMentorFeedback(incoming())
+        && incoming().id == feedbackId
+        && exists(/databases/$(database)/documents/mte_submissions/$(incoming().submissionId))
+        && (
+          isAdmin() ||
+          (
+            incoming().mentorId == request.auth.uid
+            && get(/databases/$(database)/documents/mte_submissions/$(incoming().submissionId)).data.assignedMentorId == request.auth.uid
+          )
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(feedbackId) && isVerifiedUser()
+        && isValidMentorFeedback(incoming())
+        && incoming().id == existing().id
+        && incoming().submissionId == existing().submissionId
+        && incoming().studentId == existing().studentId
+        && incoming().mentorId == existing().mentorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().mentorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'version', 'published', 'reviewStatus', 'ratings', 'observations',
+              'strengths', 'improvementAreas', 'practicalActions', 'concludingMessage',
+              'publishedAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(feedbackId) && isAdmin();
+    }
+
+    match /growth_metrics/{metricId} {
+      allow get: if isValidId(metricId) && isSignedIn() && (
+        existing().studentId == request.auth.uid ||
+        existing().assignedMentorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isBootstrapAdmin() || (
+        isSignedIn() && (
+          resource.data.studentId == request.auth.uid ||
+          resource.data.assignedMentorId == request.auth.uid
+        )
+      );
+      allow create: if isValidId(metricId) && isVerifiedUser()
+        && isValidGrowthMetric(incoming())
+        && incoming().id == metricId
+        && exists(/databases/$(database)/documents/mte_submissions/$(incoming().submissionId))
+        && (incoming().studentId == request.auth.uid || incoming().assignedMentorId == request.auth.uid || isAdmin())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(metricId) && isVerifiedUser()
+        && isValidGrowthMetric(incoming())
+        && incoming().id == existing().id
+        && incoming().studentId == existing().studentId
+        && incoming().submissionId == existing().submissionId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (
+            existing().assignedMentorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['mentorOverallScore'])
+          ) ||
+          (
+            existing().studentId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['academicScore', 'intellectualScore', 'communicationScore', 'personalScore', 'readingScore', 'essayScore', 'booksCompleted', 'actionPlanCompletionRate', 'wordCount'])
+          )
+        );
+      allow delete: if isValidId(metricId) && isAdmin();
+    }
+
+    match /private_documents/{docId} {
+      allow get: if isValidId(docId) && isSignedIn() && (
+        existing().ownerId == request.auth.uid ||
+        existing().studentId == request.auth.uid ||
+        existing().assignedMentorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isBootstrapAdmin() || (
+        isSignedIn() && (
+          resource.data.ownerId == request.auth.uid ||
+          resource.data.studentId == request.auth.uid ||
+          resource.data.assignedMentorId == request.auth.uid
+        )
+      );
+      allow create: if isValidId(docId) && isVerifiedUser()
+        && isValidPrivateDocument(incoming())
+        && incoming().id == docId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(docId) && isAdmin();
+      allow delete: if isValidId(docId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (existing().recipientId == request.auth.uid || isAdmin());
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.recipientId == request.auth.uid);
+      allow create: if isValidId(notificationId) && isVerifiedUser()
+        && isValidNotification(incoming())
+        && incoming().id == notificationId
+        && incoming().senderId == request.auth.uid
+        && incoming().read == false
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (
+            'relatedSubmissionId' in incoming()
+            && isValidId(incoming().relatedSubmissionId)
+            && exists(/databases/$(database)/documents/mte_submissions/$(incoming().relatedSubmissionId))
+          )
+        );
+      allow update: if isValidId(notificationId) && isVerifiedUser()
+        && isValidNotification(incoming())
+        && incoming().id == existing().id
+        && incoming().recipientId == existing().recipientId
+        && incoming().senderId == existing().senderId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (
+            existing().recipientId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          )
+        );
+      allow delete: if isValidId(notificationId) && isVerifiedUser() && (existing().recipientId == request.auth.uid || isAdmin());
+    }
+
+    match /foundation_settings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(settingId) && isAdmin()
+        && isValidFoundationSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isAdmin()
+        && isValidFoundationSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(logId) && isVerifiedUser()
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /mentoring_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn() && (
+        existing().studentId == request.auth.uid ||
+        existing().mentorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isBootstrapAdmin() || (
+        isSignedIn() && (
+          resource.data.studentId == request.auth.uid ||
+          resource.data.mentorId == request.auth.uid
+        )
+      );
+      allow create: if isValidId(sessionId) && isVerifiedUser()
+        && isValidMentoringSession(incoming())
+        && incoming().id == sessionId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().mentorId == request.auth.uid
+            && exists(/databases/$(database)/documents/student_profiles/$(incoming().studentId))
+            && get(/databases/$(database)/documents/student_profiles/$(incoming().studentId)).data.assignedMentorId == request.auth.uid
+          )
+        );
+      allow update: if isValidId(sessionId) && isVerifiedUser()
+        && isValidMentoringSession(incoming())
+        && incoming().id == existing().id
+        && incoming().studentId == existing().studentId
+        && incoming().mentorId == existing().mentorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || existing().mentorId == request.auth.uid);
+      allow delete: if isValidId(sessionId) && isAdmin();
+    }
+
+    match /mte_messages/{messageId} {
+      allow get: if isValidId(messageId) && isSignedIn() && (
+        existing().studentId == request.auth.uid ||
+        existing().assignedMentorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isBootstrapAdmin() || (
+        isSignedIn() && (
+          resource.data.studentId == request.auth.uid ||
+          resource.data.assignedMentorId == request.auth.uid
+        )
+      );
+      allow create: if isValidId(messageId) && isVerifiedUser()
+        && isValidMteMessage(incoming())
+        && incoming().id == messageId
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/mte_submissions/$(incoming().submissionId))
+        && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/mte_submissions/$(incoming().submissionId)).data.studentId == request.auth.uid ||
+          get(/databases/$(database)/documents/mte_submissions/$(incoming().submissionId)).data.assignedMentorId == request.auth.uid
+        );
+      allow update, delete: if isValidId(messageId) && isAdmin();
+    }
+  }
+}

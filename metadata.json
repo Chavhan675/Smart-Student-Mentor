@@ -1,0 +1,6 @@
+{
+  "name": "Guruji Education Foundation – Smart Student Mentor",
+  "description": "Student development, Monthly Thinking Exercise (MTE) reflection, AI growth analysis, and human mentorship platform for Guruji Education Foundation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
