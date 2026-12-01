@@ -133,11 +133,11 @@ function clearPendingStudentAuth(): void {
   }
 }
 
-const RETURNING_STUDENT_FLAG_KEY = 'guruji_returning_student';
+const REGISTERED_STUDENT_FLAG_KEY = 'guruji_registered_student';
 
-function markReturningStudent(): void {
+function markRegisteredStudent(): void {
   try {
-    localStorage.setItem(RETURNING_STUDENT_FLAG_KEY, '1');
+    localStorage.setItem(REGISTERED_STUDENT_FLAG_KEY, '1');
   } catch {
     // ignore storage errors
   }
@@ -146,10 +146,10 @@ function markReturningStudent(): void {
 function formatFirebaseStudentAuthError(err: unknown): string {
   const code = (err as { code?: string } | null)?.code;
   if (code === 'auth/operation-not-allowed') {
-    return 'Email/Password sign-in is not enabled yet in Firebase Console. Enable Email/Password under Authentication -> Sign-in method.';
+    return 'Email/Password sign-in is disabled for this Firebase project. Enable Email/Password in Firebase Console -> Authentication -> Sign-in method, then try again.';
   }
   if (code === 'auth/email-already-in-use') {
-    return 'An account with this email already exists. Please use Student Login with your email and password.';
+    return 'An account with this email already exists. Please use Already Registered Student to sign in with your email and password.';
   }
   if (
     code === 'auth/invalid-credential' ||
@@ -670,7 +670,7 @@ function MainApp() {
       );
       await updateProfile(cred.user, { displayName: parsed.data.fullName }).catch(() => undefined);
       await hashAndPersistPasswordCredential(cred.user, parsed.data.password);
-      markReturningStudent();
+      markRegisteredStudent();
     } catch (err) {
       clearPendingStudentAuth();
       try {
@@ -709,7 +709,7 @@ function MainApp() {
     try {
       const cred = await signInWithEmailAndPassword(auth, parsed.data.email, parsed.data.password);
       await verifyOrSyncPasswordCredential(cred.user, parsed.data.password);
-      markReturningStudent();
+      markRegisteredStudent();
     } catch (err) {
       try {
         sessionStorage.removeItem('guruji_explicit_login');

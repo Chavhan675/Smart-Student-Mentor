@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowRight, BookOpen, Eye, EyeOff, ShieldCheck, UserCheck } from 'lucide-react';
+import { ArrowRight, BookOpen, ExternalLink, Eye, EyeOff, ShieldCheck, UserCheck } from 'lucide-react';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { isBootstrapAdminEmail } from '../lib/firestore-service.ts';
 import {
   mentorRegistrationSchema,
@@ -87,7 +88,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   );
   const [studentAuthMode, setStudentAuthMode] = useState<'register' | 'login'>(() => {
     try {
-      return localStorage.getItem('guruji_returning_student') === '1' ? 'login' : 'register';
+      return localStorage.getItem('guruji_registered_student') === '1' ? 'login' : 'register';
     } catch {
       return 'register';
     }
@@ -741,7 +742,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
-                    Student Login
+                    Already Registered Student
                   </button>
                 </div>
               ) : (
@@ -784,7 +785,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   {intendedPortal === 'student'
                     ? studentAuthMode === 'register'
                       ? 'Create Student Account'
-                      : 'Student Login'
+                      : 'Already Registered Student'
                     : intendedPortal === 'mentor'
                     ? staffAuthMode === 'login'
                       ? 'Mentor Login'
@@ -797,18 +798,55 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   {intendedPortal === 'student'
                     ? studentAuthMode === 'register'
                       ? 'Enter your Student Full Name, College Name, Email Address, and Password to create your permanent account.'
-                      : 'Enter your registered Email Address and Password to access your Student Dashboard and previous records.'
+                      : 'Already registered? Enter your Email Address and Password to access your Student Dashboard and saved records.'
                     : intendedPortal === 'mentor'
                     ? 'Sign in with your authorized mentor email and password, or create an account to submit a mentor authorization request.'
                     : 'For designated Guruji Education Foundation coordinators managing MTE cycles, mentor assignments, and settings.'}
                 </p>
               </div>
 
-              {(formError || authError) && (
-                <div className="p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-lg text-xs text-red-700 dark:text-red-300">
-                  {formError || authError}
-                </div>
-              )}
+              {(formError || authError) && (() => {
+                const activeError = formError || authError;
+                const needsEmailProviderSetup = /Email\/Password sign-in is disabled|operation-not-allowed/i.test(
+                  activeError
+                );
+                if (needsEmailProviderSetup) {
+                  const consoleProvidersUrl = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`;
+                  return (
+                    <div className="p-3.5 bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 rounded-lg text-xs text-amber-900 dark:text-amber-200 space-y-2">
+                      <p className="font-semibold">
+                        One-Time Setup Required: Enable Email/Password in Firebase Console
+                      </p>
+                      <ol className="list-decimal list-inside space-y-1 text-amber-800 dark:text-amber-300">
+                        <li>
+                          Open Firebase Authentication Providers for project{' '}
+                          <span className="font-mono">{firebaseConfig.projectId}</span>.
+                        </li>
+                        <li>
+                          Select <span className="font-semibold">Email/Password</span>, toggle{' '}
+                          <span className="font-semibold">Enable</span> on, and click{' '}
+                          <span className="font-semibold">Save</span>.
+                        </li>
+                        <li>Return here and submit the form again.</li>
+                      </ol>
+                      <a
+                        href={consoleProvidersUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 font-semibold text-[#0F5C4D] dark:text-teal-300 hover:underline"
+                      >
+                        Open Firebase Sign-in Method Settings
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-lg text-xs text-red-700 dark:text-red-300">
+                    {activeError}
+                  </div>
+                );
+              })()}
 
               {resetMessage && (
                 <div className="p-3 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 rounded-lg text-xs text-emerald-700 dark:text-emerald-300">
