@@ -6,6 +6,12 @@ export const safeIdSchema = z
   .max(128)
   .regex(/^[a-zA-Z0-9_-]+$/, 'Invalid identifier format');
 
+export const studentQuickEntrySchema = z.object({
+  fullName: z.string().trim().min(2, 'Student name is required').max(120),
+  institution: z.string().trim().min(2, 'College name is required').max(160),
+  email: z.string().trim().toLowerCase().email('Please enter a valid email address').max(256),
+});
+
 export const studentRegistrationSchema = z.object({
   fullName: z.string().trim().min(2, 'Full name is required').max(120),
   enrollmentCode: z.string().trim().max(40).optional().default(''),

@@ -6,6 +6,7 @@ import {
   mteCycleSchema,
   mteMessageSchema,
   mteSubmissionValidationSchema,
+  studentQuickEntrySchema,
   studentRegistrationSchema,
   supportStatusUpdateSchema,
 } from '../src/lib/validation.ts';
@@ -651,6 +652,44 @@ describe('Guruji Education Foundation — MTE & Validation Tests', () => {
     expect(byKey.intellectualScore.direction).toBe('steady');
     expect(compared.trendRows).toHaveLength(2);
     expect(compared.trendRows[1].deltas.personalScore?.direction).toBe('decreasing');
+  });
+
+  it('validates the 3-field Student Name, College Name, and Email Address quick registration schema', () => {
+    const validNonGoogle = studentQuickEntrySchema.safeParse({
+      fullName: '  Ananya Kulkarni ',
+      institution: ' SGGS Institute of Engineering & Technology ',
+      email: 'Ananya@College.EDU.in',
+    });
+    expect(validNonGoogle.success).toBe(true);
+    if (validNonGoogle.success) {
+      expect(validNonGoogle.data.fullName).toBe('Ananya Kulkarni');
+      expect(validNonGoogle.data.institution).toBe('SGGS Institute of Engineering & Technology');
+      expect(validNonGoogle.data.email).toBe('ananya@college.edu.in');
+    }
+
+    expect(
+      studentQuickEntrySchema.safeParse({
+        fullName: '',
+        institution: 'SGGS Institute',
+        email: 'ananya@college.edu.in',
+      }).success
+    ).toBe(false);
+
+    expect(
+      studentQuickEntrySchema.safeParse({
+        fullName: 'Ananya Kulkarni',
+        institution: 'A',
+        email: 'ananya@college.edu.in',
+      }).success
+    ).toBe(false);
+
+    expect(
+      studentQuickEntrySchema.safeParse({
+        fullName: 'Ananya Kulkarni',
+        institution: 'SGGS Institute',
+        email: 'not-an-email',
+      }).success
+    ).toBe(false);
   });
 });
 

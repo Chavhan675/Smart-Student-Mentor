@@ -1,7 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  isSignInWithEmailLink,
+  onAuthStateChanged,
+  sendSignInLinkToEmail,
+  signInWithEmailLink,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { X } from 'lucide-react';
 import { auth, googleAuthProvider } from './lib/firebase.ts';
+import { studentQuickEntrySchema } from './lib/validation.ts';
 import {
   checkMentorInvite,
   createOrUpdateCycle,
@@ -72,10 +81,73 @@ import type {
   UserAccount,
 } from './types/mte.ts';
 
+const PENDING_STUDENT_AUTH_KEY = 'guruji_pending_student_auth';
+
+interface PendingStudentAuth {
+  fullName: string;
+  institution: string;
+  email: string;
+}
+
+function readPendingStudentAuth(): PendingStudentAuth | null {
+  try {
+    const raw = localStorage.getItem(PENDING_STUDENT_AUTH_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingStudentAuth>;
+    if (
+      typeof parsed.fullName === 'string' &&
+      typeof parsed.institution === 'string' &&
+      typeof parsed.email === 'string'
+    ) {
+      return {
+        fullName: parsed.fullName,
+        institution: parsed.institution,
+        email: parsed.email,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function savePendingStudentAuth(data: PendingStudentAuth): void {
+  try {
+    localStorage.setItem(PENDING_STUDENT_AUTH_KEY, JSON.stringify(data));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearPendingStudentAuth(): void {
+  try {
+    localStorage.removeItem(PENDING_STUDENT_AUTH_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function formatFirebaseStudentAuthError(err: unknown): string {
+  const code = (err as { code?: string } | null)?.code;
+  if (code === 'auth/operation-not-allowed') {
+    return 'Email link verification is not enabled yet in Firebase Console. Enable Email/Password -> Email link (passwordless sign-in) in Firebase Authentication.';
+  }
+  if (code === 'auth/unauthorized-continue-uri') {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    return `Domain "${host}" is not authorized in Firebase Authentication -> Settings -> Authorized domains.`;
+  }
+  if (code === 'auth/invalid-action-code' || code === 'auth/expired-action-code') {
+    return 'This verification link has expired or was already used. Please request a fresh verification link.';
+  }
+  return err instanceof Error ? err.message : 'Student verification failed. Please try again.';
+}
+
 function MainApp() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState('');
+  const [verificationSentEmail, setVerificationSentEmail] = useState('');
+  const [needsEmailLinkConfirm, setNeedsEmailLinkConfirm] = useState(false);
   const [portalError, setPortalError] = useState('');
 
   const [userAccount, setUserAccount] = useState<UserAccount | null>(null);
@@ -303,6 +375,7 @@ function MainApp() {
         return;
       }
 
+      setAuthLoading(true);
       try {
         await user.getIdToken();
         let explicitLogin: PortalIntent | null = null;
@@ -378,17 +451,57 @@ function MainApp() {
                   : account.role === 'mentor'
                   ? 'Mentor'
                   : 'Admin';
+              clearPendingStudentAuth();
               await signOut(auth);
               setUserAccount(null);
               setStudentProfile(null);
               setMentorProfile(null);
               setAuthError(
-                `This Google account is registered as a ${expectedLabel}. Please sign in through the ${expectedLabel} Login.`
+                `This account is registered as a ${expectedLabel}. Please sign in through the ${expectedLabel} Login.`
               );
               setAuthLoading(false);
               return;
             }
           }
+        }
+
+        const pendingStudent = readPendingStudentAuth();
+        const matchesPendingStudent =
+          !!pendingStudent &&
+          !!user.email &&
+          pendingStudent.email.toLowerCase() === user.email.toLowerCase();
+
+        // Automatically create profile for brand-new verified students (or restore existing records untouched)
+        if (!account && (currentIntent === 'student' || explicitLogin === 'student') && matchesPendingStudent && user.email) {
+          const loadedSettings = await getFoundationSettings().catch(() => null);
+          const created = await registerStudentAccount({
+            uid: user.uid,
+            email: user.email,
+            fullName: pendingStudent.fullName,
+            institution: pendingStudent.institution,
+            courseOrGrade: 'Scholar',
+            academicYear: loadedSettings?.currentAcademicYear || '2026-2027',
+          });
+          clearPendingStudentAuth();
+          setVerificationSentEmail('');
+          setNeedsEmailLinkConfirm(false);
+          account = created.account;
+        } else if (account && account.role === 'student') {
+          const existingProfile = await getStudentProfile(user.uid);
+          if (!existingProfile && matchesPendingStudent && user.email) {
+            const loadedSettings = await getFoundationSettings().catch(() => null);
+            await registerStudentAccount({
+              uid: user.uid,
+              email: user.email,
+              fullName: pendingStudent.fullName,
+              institution: pendingStudent.institution,
+              courseOrGrade: 'Scholar',
+              academicYear: loadedSettings?.currentAcademicYear || '2026-2027',
+            });
+          }
+          clearPendingStudentAuth();
+          setVerificationSentEmail('');
+          setNeedsEmailLinkConfirm(false);
         }
 
         if (account) {
@@ -422,6 +535,41 @@ function MainApp() {
   );
 
   useEffect(() => {
+    const completePendingEmailLink = async () => {
+      if (typeof window === 'undefined' || !isSignInWithEmailLink(auth, window.location.href)) {
+        return;
+      }
+      setIntendedPortal('student');
+      try {
+        sessionStorage.setItem('guruji_intended_portal', 'student');
+        sessionStorage.setItem('guruji_explicit_login', 'student');
+      } catch {
+        // ignore
+      }
+
+      const pending = readPendingStudentAuth();
+      if (!pending?.email) {
+        setNeedsEmailLinkConfirm(true);
+        setAuthLoading(false);
+        return;
+      }
+
+      try {
+        await signInWithEmailLink(auth, pending.email, window.location.href);
+        window.history.replaceState({}, document.title, window.location.pathname);
+        setNeedsEmailLinkConfirm(false);
+      } catch (err) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        clearPendingStudentAuth();
+        setAuthError(formatFirebaseStudentAuthError(err));
+        setAuthLoading(false);
+      }
+    };
+
+    void completePendingEmailLink();
+  }, []);
+
+  useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       void syncSignedInUser(user);
@@ -431,6 +579,7 @@ function MainApp() {
 
   const handleSelectIntendedPortal = (portal: PortalIntent) => {
     setIntendedPortal(portal);
+    setAuthError('');
     try {
       sessionStorage.setItem('guruji_intended_portal', portal);
     } catch {
@@ -438,7 +587,74 @@ function MainApp() {
     }
   };
 
+  const handleSendStudentVerificationLink = async (data: {
+    fullName: string;
+    institution: string;
+    email: string;
+  }) => {
+    setAuthError('');
+    const parsed = studentQuickEntrySchema.safeParse(data);
+    if (!parsed.success) {
+      throw new Error(parsed.error.issues[0]?.message || 'Please fill in Student Name, College Name, and Email Address.');
+    }
+
+    handleSelectIntendedPortal('student');
+    savePendingStudentAuth(parsed.data);
+    try {
+      sessionStorage.setItem('guruji_explicit_login', 'student');
+    } catch {
+      // ignore
+    }
+
+    try {
+      await sendSignInLinkToEmail(auth, parsed.data.email, {
+        url: `${window.location.origin}${window.location.pathname}`,
+        handleCodeInApp: true,
+      });
+      setVerificationSentEmail(parsed.data.email);
+    } catch (err) {
+      clearPendingStudentAuth();
+      const msg = formatFirebaseStudentAuthError(err);
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+  };
+
+  const handleCompleteStudentEmailLink = async (data: {
+    fullName: string;
+    institution: string;
+    email: string;
+  }) => {
+    setAuthError('');
+    const parsed = studentQuickEntrySchema.safeParse(data);
+    if (!parsed.success) {
+      throw new Error(parsed.error.issues[0]?.message || 'Please fill in Student Name, College Name, and Email Address.');
+    }
+
+    handleSelectIntendedPortal('student');
+    savePendingStudentAuth(parsed.data);
+    try {
+      sessionStorage.setItem('guruji_explicit_login', 'student');
+    } catch {
+      // ignore
+    }
+
+    try {
+      await signInWithEmailLink(auth, parsed.data.email, window.location.href);
+      window.history.replaceState({}, document.title, window.location.pathname);
+      setNeedsEmailLinkConfirm(false);
+    } catch (err) {
+      const msg = formatFirebaseStudentAuthError(err);
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+  };
+
   const handleGoogleSignIn = async (portal: PortalIntent) => {
+    if (portal === 'student') {
+      handleSelectIntendedPortal('student');
+      return;
+    }
     setAuthError('');
     handleSelectIntendedPortal(portal);
     try {
@@ -459,6 +675,9 @@ function MainApp() {
   };
 
   const handleSignOut = async () => {
+    clearPendingStudentAuth();
+    setVerificationSentEmail('');
+    setNeedsEmailLinkConfirm(false);
     await signOut(auth);
     setUserAccount(null);
     setStudentProfile(null);
@@ -483,6 +702,15 @@ function MainApp() {
         intendedPortal={intendedPortal}
         onSelectIntendedPortal={handleSelectIntendedPortal}
         onGoogleSignIn={handleGoogleSignIn}
+        onSendStudentVerificationLink={handleSendStudentVerificationLink}
+        onCompleteStudentEmailLink={handleCompleteStudentEmailLink}
+        verificationSentEmail={verificationSentEmail}
+        onResetVerificationSent={() => {
+          clearPendingStudentAuth();
+          setVerificationSentEmail('');
+          setAuthError('');
+        }}
+        needsEmailLinkConfirm={needsEmailLinkConfirm}
         onSignOut={handleSignOut}
         onActivateBootstrapAdmin={async () => {
           if (!firebaseUser?.email || !isBootstrapAdminEmail(firebaseUser.email)) {
@@ -507,11 +735,14 @@ function MainApp() {
         existingRoleRequest={roleRequest}
         authError={authError}
         onRegisterStudent={async (data) => {
-          if (!firebaseUser?.email) throw new Error('Verified Google email is required.');
+          if (!firebaseUser?.email) throw new Error('Verified email address is required.');
           const { account } = await registerStudentAccount({
             uid: firebaseUser.uid,
             email: firebaseUser.email,
-            ...data,
+            fullName: data.fullName,
+            institution: data.institution,
+            courseOrGrade: 'Scholar',
+            academicYear: settings.currentAcademicYear || '2026-2027',
           });
           handleSelectIntendedPortal('student');
           setUserAccount(account);
@@ -532,7 +763,7 @@ function MainApp() {
           await loadPortalData(account);
         }}
         onSubmitRoleRequest={async (data) => {
-          if (!firebaseUser?.email) throw new Error('Verified Google email is required.');
+          if (!firebaseUser?.email) throw new Error('Verified email address is required.');
           await submitRoleAccessRequest({
             uid: firebaseUser.uid,
             email: firebaseUser.email,

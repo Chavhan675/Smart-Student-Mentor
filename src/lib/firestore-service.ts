@@ -131,13 +131,15 @@ export async function registerStudentAccount(params: {
   fullName: string;
   enrollmentCode?: string;
   institution: string;
-  courseOrGrade: string;
-  academicYear: string;
+  courseOrGrade?: string;
+  academicYear?: string;
   city?: string;
   guardianContact?: string;
 }): Promise<{ account: UserAccount; studentProfile: StudentProfile }> {
   const userPath = `users/${params.uid}`;
   const studentPath = `student_profiles/${params.uid}`;
+  const resolvedCourse = (params.courseOrGrade || '').trim() || 'Scholar';
+  const resolvedYear = (params.academicYear || '').trim() || '2026-2027';
   try {
     const accountData: UserAccount = {
       uid: params.uid,
@@ -154,8 +156,8 @@ export async function registerStudentAccount(params: {
       fullName: params.fullName,
       enrollmentCode: params.enrollmentCode || '',
       institution: params.institution,
-      courseOrGrade: params.courseOrGrade,
-      academicYear: params.academicYear,
+      courseOrGrade: resolvedCourse,
+      academicYear: resolvedYear,
       city: params.city || '',
       guardianContact: params.guardianContact || '',
       assignedMentorId: '',
@@ -182,30 +184,23 @@ export async function registerStudentAccount(params: {
     }
 
     const existingProfile = await getDoc(doc(db, 'student_profiles', params.uid));
+    let createdNewProfile = false;
     if (!existingProfile.exists()) {
       await setDoc(doc(db, 'student_profiles', params.uid), profileData);
-    } else {
-      await updateDoc(doc(db, 'student_profiles', params.uid), {
-        fullName: params.fullName,
-        enrollmentCode: params.enrollmentCode || '',
-        institution: params.institution,
-        courseOrGrade: params.courseOrGrade,
-        academicYear: params.academicYear,
-        city: params.city || '',
-        guardianContact: params.guardianContact || '',
-        updatedAt: serverTimestamp(),
-      });
+      createdNewProfile = true;
     }
 
-    await writeAuditLog({
-      actorId: params.uid,
-      actorEmail: params.email,
-      actorRole: 'student',
-      action: 'STUDENT_REGISTERED',
-      targetType: 'student_profile',
-      targetId: params.uid,
-      details: `Registered student profile at ${params.institution}`,
-    });
+    if (createdNewProfile) {
+      await writeAuditLog({
+        actorId: params.uid,
+        actorEmail: params.email,
+        actorRole: 'student',
+        action: 'STUDENT_REGISTERED',
+        targetType: 'student_profile',
+        targetId: params.uid,
+        details: `Registered student profile at ${params.institution}`,
+      });
+    }
 
     const refreshedUser = await getDoc(doc(db, 'users', params.uid));
     const refreshedProfile = await getDoc(doc(db, 'student_profiles', params.uid));

@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowRight, BookOpen, ShieldCheck, UserCheck } from 'lucide-react';
+import { ArrowRight, BookOpen, MailCheck, ShieldCheck, UserCheck } from 'lucide-react';
 import { isBootstrapAdminEmail } from '../lib/firestore-service.ts';
-import { mentorRegistrationSchema, studentRegistrationSchema } from '../lib/validation.ts';
+import { mentorRegistrationSchema, studentQuickEntrySchema } from '../lib/validation.ts';
 import type { MentorInvite, RoleRequest } from '../types/mte.ts';
 
 export type PortalIntent = 'student' | 'mentor' | 'admin';
@@ -13,18 +13,26 @@ interface AuthGateProps {
   intendedPortal: PortalIntent;
   onSelectIntendedPortal: (portal: PortalIntent) => void;
   onGoogleSignIn: (portal: PortalIntent) => Promise<void>;
+  onSendStudentVerificationLink: (data: {
+    fullName: string;
+    institution: string;
+    email: string;
+  }) => Promise<void>;
+  onCompleteStudentEmailLink: (data: {
+    fullName: string;
+    institution: string;
+    email: string;
+  }) => Promise<void>;
+  verificationSentEmail: string;
+  onResetVerificationSent: () => void;
+  needsEmailLinkConfirm: boolean;
   onSignOut: () => Promise<void>;
   onActivateBootstrapAdmin: () => Promise<void>;
   mentorInvite: MentorInvite | null;
   existingRoleRequest: RoleRequest | null;
   onRegisterStudent: (data: {
     fullName: string;
-    enrollmentCode: string;
     institution: string;
-    courseOrGrade: string;
-    academicYear: string;
-    city: string;
-    guardianContact: string;
   }) => Promise<void>;
   onRegisterMentor: (data: {
     fullName: string;
@@ -47,6 +55,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   intendedPortal,
   onSelectIntendedPortal,
   onGoogleSignIn,
+  onSendStudentVerificationLink,
+  onCompleteStudentEmailLink,
+  verificationSentEmail,
+  onResetVerificationSent,
+  needsEmailLinkConfirm,
   onSignOut,
   onActivateBootstrapAdmin,
   mentorInvite,
@@ -62,14 +75,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
-  // Student form fields
+  // Student 3-field form
   const [fullName, setFullName] = useState(firebaseUser?.displayName || '');
-  const [enrollmentCode, setEnrollmentCode] = useState('');
   const [institution, setInstitution] = useState('');
-  const [courseOrGrade, setCourseOrGrade] = useState('');
-  const [academicYear, setAcademicYear] = useState('2026-2027');
-  const [city, setCity] = useState('');
-  const [guardianContact, setGuardianContact] = useState('');
+  const [studentEmail, setStudentEmail] = useState(firebaseUser?.email || '');
 
   // Mentor fields
   const [expertise, setExpertise] = useState('');
@@ -81,13 +90,27 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [requestedRole, setRequestedRole] = useState<'mentor' | 'foundation_member'>('mentor');
   const [justification, setJustification] = useState('');
 
-  const prefilledUidRef = React.useRef<string | null>(null);
+  const prefilledUidRef = useRef<string | null>(null);
+  const studentCardRef = useRef<HTMLDivElement | null>(null);
+  const studentNameInputRef = useRef<HTMLInputElement | null>(null);
+
+  const focusStudentLoginForm = () => {
+    onSelectIntendedPortal('student');
+    setFormError('');
+    setTimeout(() => {
+      studentCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      studentNameInputRef.current?.focus();
+    }, 50);
+  };
 
   useEffect(() => {
     if (firebaseUser?.uid && prefilledUidRef.current !== firebaseUser.uid) {
       prefilledUidRef.current = firebaseUser.uid;
       if (firebaseUser.displayName) {
         setFullName(firebaseUser.displayName);
+      }
+      if (firebaseUser.email) {
+        setStudentEmail(firebaseUser.email);
       }
     } else if (!firebaseUser) {
       prefilledUidRef.current = null;
@@ -132,7 +155,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               onClick={() => void onSignOut()}
               className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             >
-              Switch Google Account
+              Sign Out / Switch Account
             </button>
           </div>
 
@@ -331,14 +354,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               onSubmit={async (e) => {
                 e.preventDefault();
                 setFormError('');
-                const parsed = studentRegistrationSchema.safeParse({
+                const parsed = studentQuickEntrySchema.safeParse({
                   fullName,
-                  enrollmentCode,
                   institution,
-                  courseOrGrade,
-                  academicYear,
-                  city,
-                  guardianContact,
+                  email: firebaseUser.email || studentEmail,
                 });
                 if (!parsed.success) {
                   setFormError(parsed.error.issues[0]?.message || 'Please review your registration details.');
@@ -346,7 +365,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 }
                 setSubmitting(true);
                 try {
-                  await onRegisterStudent(parsed.data);
+                  await onRegisterStudent({
+                    fullName: parsed.data.fullName,
+                    institution: parsed.data.institution,
+                  });
                 } catch (err) {
                   setFormError(err instanceof Error ? err.message : 'Registration failed.');
                 } finally {
@@ -357,92 +379,41 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                    Full Name
+                    Student Name
                   </label>
                   <input
                     type="text"
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Your full name"
+                    placeholder="Full name of the student"
                     className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                    Scholar / Enrollment Code (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={enrollmentCode}
-                    onChange={(e) => setEnrollmentCode(e.target.value)}
-                    placeholder="GEF-2026-041"
-                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                    College / School Name
+                    College Name
                   </label>
                   <input
                     type="text"
                     required
                     value={institution}
                     onChange={(e) => setInstitution(e.target.value)}
-                    placeholder="e.g., SGGS Institute of Engineering & Technology"
+                    placeholder="Name of college or educational institution"
                     className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
                   />
                 </div>
-                <div>
+                <div className="md:col-span-2">
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                    Course / Stream / Grade
+                    Email Address (Verified)
                   </label>
                   <input
-                    type="text"
-                    required
-                    value={courseOrGrade}
-                    onChange={(e) => setCourseOrGrade(e.target.value)}
-                    placeholder="e.g., B.Tech Computer Science · Year 2"
-                    className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
+                    type="email"
+                    readOnly
+                    value={firebaseUser.email || studentEmail}
+                    className="w-full px-3.5 py-2.5 text-sm bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                    Academic Year
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={academicYear}
-                    onChange={(e) => setAcademicYear(e.target.value)}
-                    placeholder="2026-2027"
-                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                    City / District
-                  </label>
-                  <input
-                    type="text"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    placeholder="Nanded, Maharashtra"
-                    className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Parent / Guardian Contact (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={guardianContact}
-                  onChange={(e) => setGuardianContact(e.target.value)}
-                  placeholder="Phone number or email"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
-                />
               </div>
 
               <button
@@ -450,7 +421,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 disabled={submitting}
                 className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#0F5C4D] hover:bg-[#0B463A] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
               >
-                {submitting ? 'Creating Student Profile...' : 'Complete Student Registration'}
+                {submitting ? 'Entering Student Dashboard...' : 'Continue to Student Dashboard'}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
@@ -556,20 +527,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <span className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
             Guruji Education Foundation
           </span>
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-400">
-            <a href="#pillars" className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0">
-              Mentorship Model
-            </a>
-            <a href="#mte-framework" className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0">
-              11-Section MTE
-            </a>
-            <a href="#portals" className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0">
-              Role Portals
-            </a>
-          </nav>
           <button
             type="button"
-            onClick={() => void onGoogleSignIn('student')}
+            onClick={focusStudentLoginForm}
             className="px-4 py-2 text-xs font-medium text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Student Login
@@ -585,11 +545,15 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               Monthly Thinking Exercise &amp; Mentorship
             </h1>
             <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-              Sign in or register as a Student with any Google email to complete your monthly reflection and view your growth reports.
+              Register or sign in as a Student with your name, college, and email address to complete your monthly reflection and view your growth reports.
             </p>
 
             {/* Role Selector Box */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 max-w-xl">
+            <div
+              ref={studentCardRef}
+              id="student-login-card"
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 max-w-xl"
+            >
               <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
                 {(
                   [
@@ -601,7 +565,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   <button
                     key={roleKey}
                     type="button"
-                    onClick={() => onSelectIntendedPortal(roleKey)}
+                    onClick={() => {
+                      onSelectIntendedPortal(roleKey);
+                      setFormError('');
+                    }}
                     className={`py-2 px-3 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                       intendedPortal === roleKey
                         ? 'bg-white dark:bg-slate-900 text-[#0F5C4D] dark:text-teal-300 shadow-sm'
@@ -616,38 +583,197 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               <div className="space-y-1.5">
                 <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {intendedPortal === 'student'
-                    ? 'Student Login & Instant Registration'
+                    ? needsEmailLinkConfirm
+                      ? 'Confirm Your Details to Complete Sign In'
+                      : verificationSentEmail
+                      ? 'Verify Your Email Address'
+                      : 'Student Login & Registration'
                     : intendedPortal === 'mentor'
                     ? 'Mentor Login & Access Request'
                     : 'Foundation Admin Sign In'}
                 </p>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                   {intendedPortal === 'student'
-                    ? 'Sign in with any Google email. New students fill a quick 4-field profile (Name, College/School, Course, Academic Year) to enter the Student Dashboard.'
+                    ? needsEmailLinkConfirm
+                      ? 'Confirm your Student Name, College Name, and Email Address to finish opening your verified link on this device.'
+                      : verificationSentEmail
+                      ? `We sent a secure verification link to ${verificationSentEmail}. Open your email and click the link to access your Student Dashboard.`
+                      : 'Enter your Student Name, College Name, and Email Address. We will verify your email securely and load your dashboard and MTE history.'
                     : intendedPortal === 'mentor'
                     ? 'Invited mentors enter directly upon Google sign-in; new mentors can submit an authorization request in one step.'
                     : 'For designated Guruji Education Foundation coordinators managing MTE cycles, mentor assignments, and settings.'}
                 </p>
               </div>
 
-              {authError && (
+              {(formError || authError) && (
                 <div className="p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-lg text-xs text-red-700 dark:text-red-300">
-                  {authError}
+                  {formError || authError}
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={() => void onGoogleSignIn(intendedPortal)}
-                className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 text-sm font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg transition-colors cursor-pointer"
-              >
-                {intendedPortal === 'student'
-                  ? 'Sign In / Register as Student (Google)'
-                  : intendedPortal === 'mentor'
-                  ? 'Sign In / Register as Mentor (Google)'
-                  : 'Sign In as Foundation Admin (Google)'}
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              {intendedPortal === 'student' ? (
+                verificationSentEmail && !needsEmailLinkConfirm ? (
+                  <div className="space-y-4">
+                    <div className="p-4 bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 rounded-lg space-y-2">
+                      <div className="flex items-center gap-2 text-[#0F5C4D] dark:text-teal-300 font-semibold text-sm">
+                        <MailCheck className="w-4 h-4 shrink-0" />
+                        <span>Verification Link Sent</span>
+                      </div>
+                      <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                        Check <span className="font-semibold">{verificationSentEmail}</span> (and Spam/Promotions if needed). Existing students automatically restore their MTE history and mentor feedback.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={async () => {
+                          setFormError('');
+                          setSubmitting(true);
+                          try {
+                            await onSendStudentVerificationLink({
+                              fullName,
+                              institution,
+                              email: verificationSentEmail,
+                            });
+                          } catch (err) {
+                            setFormError(
+                              err instanceof Error ? err.message : 'Unable to resend verification link.'
+                            );
+                          } finally {
+                            setSubmitting(false);
+                          }
+                        }}
+                        className="px-4 py-2.5 text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                      >
+                        {submitting ? 'Resending...' : 'Resend Verification Link'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormError('');
+                          onResetVerificationSent();
+                        }}
+                        className="px-4 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                      >
+                        Use Different Details
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <form
+                    className="space-y-3.5"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setFormError('');
+                      const parsed = studentQuickEntrySchema.safeParse({
+                        fullName,
+                        institution,
+                        email: studentEmail,
+                      });
+                      if (!parsed.success) {
+                        setFormError(
+                          parsed.error.issues[0]?.message ||
+                            'Please fill in Student Name, College Name, and Email Address.'
+                        );
+                        return;
+                      }
+                      setSubmitting(true);
+                      try {
+                        if (needsEmailLinkConfirm) {
+                          await onCompleteStudentEmailLink(parsed.data);
+                        } else {
+                          await onSendStudentVerificationLink(parsed.data);
+                        }
+                      } catch (err) {
+                        setFormError(
+                          err instanceof Error ? err.message : 'Unable to verify student details.'
+                        );
+                      } finally {
+                        setSubmitting(false);
+                      }
+                    }}
+                  >
+                    <div>
+                      <label
+                        htmlFor="student-full-name"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        Student Name
+                      </label>
+                      <input
+                        id="student-full-name"
+                        ref={studentNameInputRef}
+                        type="text"
+                        required
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="Full name of the student"
+                        className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="student-college-name"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        College Name
+                      </label>
+                      <input
+                        id="student-college-name"
+                        type="text"
+                        required
+                        value={institution}
+                        onChange={(e) => setInstitution(e.target.value)}
+                        placeholder="Name of your college or educational institution"
+                        className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="student-email-address"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        Email Address
+                      </label>
+                      <input
+                        id="student-email-address"
+                        type="email"
+                        required
+                        value={studentEmail}
+                        onChange={(e) => setStudentEmail(e.target.value)}
+                        placeholder="student@example.com"
+                        className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 text-sm font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                    >
+                      {submitting
+                        ? needsEmailLinkConfirm
+                          ? 'Verifying & Signing In...'
+                          : 'Sending Verification Link...'
+                        : needsEmailLinkConfirm
+                        ? 'Complete Verification & Enter Dashboard'
+                        : 'Sign In / Register as Student'}
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </form>
+                )
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void onGoogleSignIn(intendedPortal)}
+                  className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 text-sm font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg transition-colors cursor-pointer"
+                >
+                  {intendedPortal === 'mentor'
+                    ? 'Sign In / Register as Mentor (Google)'
+                    : 'Sign In as Foundation Admin (Google)'}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -684,7 +810,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => void onGoogleSignIn('student')}
+              onClick={focusStudentLoginForm}
               className="text-left text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 hover:underline cursor-pointer"
             >
               Open Student Login / Registration →
