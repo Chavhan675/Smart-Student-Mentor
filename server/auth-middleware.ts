@@ -34,7 +34,8 @@ export async function requireFirebaseAuth(
 
   try {
     const decoded = await adminAuth.verifyIdToken(token);
-    if (!decoded.email_verified) {
+    const provider = decoded.firebase?.sign_in_provider;
+    if (!decoded.email_verified && provider !== 'password') {
       res.status(403).json({ error: 'Verified email account is required.' });
       return;
     }

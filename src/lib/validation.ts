@@ -12,6 +12,21 @@ export const studentQuickEntrySchema = z.object({
   email: z.string().trim().toLowerCase().email('Please enter a valid email address').max(256),
 });
 
+export const studentPasswordRegisterSchema = z.object({
+  fullName: z.string().trim().min(2, 'Student name is required').max(120),
+  institution: z.string().trim().min(2, 'College name is required').max(160),
+  email: z.string().trim().toLowerCase().email('Please enter a valid email address').max(256),
+  password: z
+    .string()
+    .min(6, 'Password must be at least 6 characters')
+    .max(128, 'Password is too long'),
+});
+
+export const studentPasswordLoginSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Please enter a valid email address').max(256),
+  password: z.string().min(1, 'Password is required').max(128),
+});
+
 export const studentRegistrationSchema = z.object({
   fullName: z.string().trim().min(2, 'Full name is required').max(120),
   enrollmentCode: z.string().trim().max(40).optional().default(''),

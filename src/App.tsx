@@ -1,16 +1,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  isSignInWithEmailLink,
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
-  sendSignInLinkToEmail,
-  signInWithEmailLink,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import { X } from 'lucide-react';
 import { auth, googleAuthProvider } from './lib/firebase.ts';
-import { studentQuickEntrySchema } from './lib/validation.ts';
+import {
+  studentPasswordLoginSchema,
+  studentPasswordRegisterSchema,
+} from './lib/validation.ts';
 import {
   checkMentorInvite,
   createOrUpdateCycle,
@@ -127,27 +131,44 @@ function clearPendingStudentAuth(): void {
   }
 }
 
+const RETURNING_STUDENT_FLAG_KEY = 'guruji_returning_student';
+
+function markReturningStudent(): void {
+  try {
+    localStorage.setItem(RETURNING_STUDENT_FLAG_KEY, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function formatFirebaseStudentAuthError(err: unknown): string {
   const code = (err as { code?: string } | null)?.code;
   if (code === 'auth/operation-not-allowed') {
-    return 'Email link verification is not enabled yet in Firebase Console. Enable Email/Password -> Email link (passwordless sign-in) in Firebase Authentication.';
+    return 'Email/Password sign-in is not enabled yet in Firebase Console. Enable Email/Password under Authentication -> Sign-in method.';
   }
-  if (code === 'auth/unauthorized-continue-uri') {
-    const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
-    return `Domain "${host}" is not authorized in Firebase Authentication -> Settings -> Authorized domains.`;
+  if (code === 'auth/email-already-in-use') {
+    return 'An account with this email already exists. Please use Student Login with your email and password.';
   }
-  if (code === 'auth/invalid-action-code' || code === 'auth/expired-action-code') {
-    return 'This verification link has expired or was already used. Please request a fresh verification link.';
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
+    return 'Invalid email address or password. Please check your credentials and try again.';
   }
-  return err instanceof Error ? err.message : 'Student verification failed. Please try again.';
+  if (code === 'auth/weak-password') {
+    return 'Password must be at least 6 characters long.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Too many login attempts. Please wait a moment and try again.';
+  }
+  return err instanceof Error ? err.message : 'Student authentication failed. Please try again.';
 }
 
 function MainApp() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState('');
-  const [verificationSentEmail, setVerificationSentEmail] = useState('');
-  const [needsEmailLinkConfirm, setNeedsEmailLinkConfirm] = useState(false);
   const [portalError, setPortalError] = useState('');
 
   const [userAccount, setUserAccount] = useState<UserAccount | null>(null);
@@ -483,8 +504,6 @@ function MainApp() {
             academicYear: loadedSettings?.currentAcademicYear || '2026-2027',
           });
           clearPendingStudentAuth();
-          setVerificationSentEmail('');
-          setNeedsEmailLinkConfirm(false);
           account = created.account;
         } else if (account && account.role === 'student') {
           const existingProfile = await getStudentProfile(user.uid);
@@ -500,8 +519,6 @@ function MainApp() {
             });
           }
           clearPendingStudentAuth();
-          setVerificationSentEmail('');
-          setNeedsEmailLinkConfirm(false);
         }
 
         if (account) {
@@ -535,41 +552,6 @@ function MainApp() {
   );
 
   useEffect(() => {
-    const completePendingEmailLink = async () => {
-      if (typeof window === 'undefined' || !isSignInWithEmailLink(auth, window.location.href)) {
-        return;
-      }
-      setIntendedPortal('student');
-      try {
-        sessionStorage.setItem('guruji_intended_portal', 'student');
-        sessionStorage.setItem('guruji_explicit_login', 'student');
-      } catch {
-        // ignore
-      }
-
-      const pending = readPendingStudentAuth();
-      if (!pending?.email) {
-        setNeedsEmailLinkConfirm(true);
-        setAuthLoading(false);
-        return;
-      }
-
-      try {
-        await signInWithEmailLink(auth, pending.email, window.location.href);
-        window.history.replaceState({}, document.title, window.location.pathname);
-        setNeedsEmailLinkConfirm(false);
-      } catch (err) {
-        window.history.replaceState({}, document.title, window.location.pathname);
-        clearPendingStudentAuth();
-        setAuthError(formatFirebaseStudentAuthError(err));
-        setAuthLoading(false);
-      }
-    };
-
-    void completePendingEmailLink();
-  }, []);
-
-  useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       void syncSignedInUser(user);
@@ -587,19 +569,27 @@ function MainApp() {
     }
   };
 
-  const handleSendStudentVerificationLink = async (data: {
+  const handleStudentRegisterWithPassword = async (data: {
     fullName: string;
     institution: string;
     email: string;
+    password: string;
   }) => {
     setAuthError('');
-    const parsed = studentQuickEntrySchema.safeParse(data);
+    const parsed = studentPasswordRegisterSchema.safeParse(data);
     if (!parsed.success) {
-      throw new Error(parsed.error.issues[0]?.message || 'Please fill in Student Name, College Name, and Email Address.');
+      throw new Error(
+        parsed.error.issues[0]?.message ||
+          'Please fill in Student Name, College Name, Email Address, and Password.'
+      );
     }
 
     handleSelectIntendedPortal('student');
-    savePendingStudentAuth(parsed.data);
+    savePendingStudentAuth({
+      fullName: parsed.data.fullName,
+      institution: parsed.data.institution,
+      email: parsed.data.email,
+    });
     try {
       sessionStorage.setItem('guruji_explicit_login', 'student');
     } catch {
@@ -607,45 +597,73 @@ function MainApp() {
     }
 
     try {
-      await sendSignInLinkToEmail(auth, parsed.data.email, {
-        url: `${window.location.origin}${window.location.pathname}`,
-        handleCodeInApp: true,
-      });
-      setVerificationSentEmail(parsed.data.email);
+      const cred = await createUserWithEmailAndPassword(
+        auth,
+        parsed.data.email,
+        parsed.data.password
+      );
+      await updateProfile(cred.user, { displayName: parsed.data.fullName }).catch(() => undefined);
+      markReturningStudent();
     } catch (err) {
       clearPendingStudentAuth();
+      try {
+        sessionStorage.removeItem('guruji_explicit_login');
+      } catch {
+        // ignore
+      }
+      const msg = formatFirebaseStudentAuthError(err);
+      const code = (err as { code?: string } | null)?.code;
+      const wrapped = new Error(msg) as Error & { code?: string };
+      wrapped.code = code;
+      setAuthError(msg);
+      throw wrapped;
+    }
+  };
+
+  const handleStudentLoginWithPassword = async (data: {
+    email: string;
+    password: string;
+  }) => {
+    setAuthError('');
+    const parsed = studentPasswordLoginSchema.safeParse(data);
+    if (!parsed.success) {
+      throw new Error(
+        parsed.error.issues[0]?.message || 'Please enter your Email Address and Password.'
+      );
+    }
+
+    handleSelectIntendedPortal('student');
+    try {
+      sessionStorage.setItem('guruji_explicit_login', 'student');
+    } catch {
+      // ignore
+    }
+
+    try {
+      await signInWithEmailAndPassword(auth, parsed.data.email, parsed.data.password);
+      markReturningStudent();
+    } catch (err) {
+      try {
+        sessionStorage.removeItem('guruji_explicit_login');
+      } catch {
+        // ignore
+      }
       const msg = formatFirebaseStudentAuthError(err);
       setAuthError(msg);
       throw new Error(msg);
     }
   };
 
-  const handleCompleteStudentEmailLink = async (data: {
-    fullName: string;
-    institution: string;
-    email: string;
-  }) => {
+  const handleStudentPasswordReset = async (email: string) => {
     setAuthError('');
-    const parsed = studentQuickEntrySchema.safeParse(data);
-    if (!parsed.success) {
-      throw new Error(parsed.error.issues[0]?.message || 'Please fill in Student Name, College Name, and Email Address.');
+    const trimmed = email.trim().toLowerCase();
+    if (!trimmed) {
+      throw new Error('Enter your email address first to reset your password.');
     }
-
-    handleSelectIntendedPortal('student');
-    savePendingStudentAuth(parsed.data);
     try {
-      sessionStorage.setItem('guruji_explicit_login', 'student');
-    } catch {
-      // ignore
-    }
-
-    try {
-      await signInWithEmailLink(auth, parsed.data.email, window.location.href);
-      window.history.replaceState({}, document.title, window.location.pathname);
-      setNeedsEmailLinkConfirm(false);
+      await sendPasswordResetEmail(auth, trimmed);
     } catch (err) {
       const msg = formatFirebaseStudentAuthError(err);
-      setAuthError(msg);
       throw new Error(msg);
     }
   };
@@ -676,8 +694,6 @@ function MainApp() {
 
   const handleSignOut = async () => {
     clearPendingStudentAuth();
-    setVerificationSentEmail('');
-    setNeedsEmailLinkConfirm(false);
     await signOut(auth);
     setUserAccount(null);
     setStudentProfile(null);
@@ -702,15 +718,9 @@ function MainApp() {
         intendedPortal={intendedPortal}
         onSelectIntendedPortal={handleSelectIntendedPortal}
         onGoogleSignIn={handleGoogleSignIn}
-        onSendStudentVerificationLink={handleSendStudentVerificationLink}
-        onCompleteStudentEmailLink={handleCompleteStudentEmailLink}
-        verificationSentEmail={verificationSentEmail}
-        onResetVerificationSent={() => {
-          clearPendingStudentAuth();
-          setVerificationSentEmail('');
-          setAuthError('');
-        }}
-        needsEmailLinkConfirm={needsEmailLinkConfirm}
+        onStudentRegisterWithPassword={handleStudentRegisterWithPassword}
+        onStudentLoginWithPassword={handleStudentLoginWithPassword}
+        onStudentPasswordReset={handleStudentPasswordReset}
         onSignOut={handleSignOut}
         onActivateBootstrapAdmin={async () => {
           if (!firebaseUser?.email || !isBootstrapAdminEmail(firebaseUser.email)) {

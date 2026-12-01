@@ -17,6 +17,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isActiveStudentOrVerifiedUser() {
+      return isVerifiedUser() || (
+        isSignedIn() && request.auth.token.firebase.sign_in_provider == 'password'
+      );
+    }
+
     function isBootstrapAdmin() {
       return isVerifiedUser() && request.auth.token.email.lower() == '2023bcs072@sggs.ac.in';
     }
@@ -343,7 +349,7 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
       allow list: if isBootstrapAdmin();
-      allow create: if isValidId(userId) && isVerifiedUser()
+      allow create: if isValidId(userId) && isActiveStudentOrVerifiedUser()
         && isValidUserAccount(incoming())
         && request.auth.uid == userId
         && incoming().uid == request.auth.uid
@@ -354,12 +360,13 @@ service cloud.firestore {
           isBootstrapAdmin() ||
           (incoming().role == 'student' && incoming().status == 'active') ||
           (
-            exists(/databases/$(database)/documents/mentor_invites/$(request.auth.token.email))
+            isVerifiedUser()
+            && exists(/databases/$(database)/documents/mentor_invites/$(request.auth.token.email))
             && incoming().role == get(/databases/$(database)/documents/mentor_invites/$(request.auth.token.email)).data.intendedRole
             && incoming().status == 'active'
           )
         );
-      allow update: if isValidId(userId) && isVerifiedUser()
+      allow update: if isValidId(userId) && isActiveStudentOrVerifiedUser()
         && isValidUserAccount(incoming())
         && incoming().uid == existing().uid
         && incoming().email == existing().email
@@ -407,7 +414,7 @@ service cloud.firestore {
           resource.data.assignedMentorId == request.auth.uid
         )
       );
-      allow create: if isValidId(studentId) && isVerifiedUser()
+      allow create: if isValidId(studentId) && isActiveStudentOrVerifiedUser()
         && isValidStudentProfile(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -415,7 +422,7 @@ service cloud.firestore {
           (request.auth.uid == studentId && incoming().uid == request.auth.uid && (!('assignedMentorId' in incoming()) || incoming().assignedMentorId == '')) ||
           isAdmin()
         );
-      allow update: if isValidId(studentId) && isVerifiedUser()
+      allow update: if isValidId(studentId) && isActiveStudentOrVerifiedUser()
         && isValidStudentProfile(incoming())
         && incoming().uid == existing().uid
         && incoming().studentId == existing().studentId
@@ -522,7 +529,7 @@ service cloud.firestore {
           resource.data.assignedMentorId == request.auth.uid
         )
       );
-      allow create: if isValidId(submissionId) && isVerifiedUser()
+      allow create: if isValidId(submissionId) && isActiveStudentOrVerifiedUser()
         && isValidMteSubmission(incoming())
         && incoming().id == submissionId
         && incoming().studentId == request.auth.uid
@@ -530,7 +537,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().status in ['draft', 'submitted'];
-      allow update: if isValidId(submissionId) && isVerifiedUser()
+      allow update: if isValidId(submissionId) && isActiveStudentOrVerifiedUser()
         && isValidMteSubmission(incoming())
         && incoming().id == existing().id
         && incoming().studentId == existing().studentId
@@ -583,7 +590,7 @@ service cloud.firestore {
           resource.data.assignedMentorId == request.auth.uid
         )
       );
-      allow create: if isValidId(reportId) && isVerifiedUser()
+      allow create: if isValidId(reportId) && isActiveStudentOrVerifiedUser()
         && isValidAiFeedbackReport(incoming())
         && incoming().id == reportId
         && exists(/databases/$(database)/documents/mte_submissions/$(incoming().submissionId))
@@ -651,13 +658,13 @@ service cloud.firestore {
           resource.data.assignedMentorId == request.auth.uid
         )
       );
-      allow create: if isValidId(metricId) && isVerifiedUser()
+      allow create: if isValidId(metricId) && isActiveStudentOrVerifiedUser()
         && isValidGrowthMetric(incoming())
         && incoming().id == metricId
         && exists(/databases/$(database)/documents/mte_submissions/$(incoming().submissionId))
         && (incoming().studentId == request.auth.uid || incoming().assignedMentorId == request.auth.uid || isAdmin())
         && incoming().createdAt == request.time;
-      allow update: if isValidId(metricId) && isVerifiedUser()
+      allow update: if isValidId(metricId) && isActiveStudentOrVerifiedUser()
         && isValidGrowthMetric(incoming())
         && incoming().id == existing().id
         && incoming().studentId == existing().studentId
@@ -691,19 +698,19 @@ service cloud.firestore {
           resource.data.assignedMentorId == request.auth.uid
         )
       );
-      allow create: if isValidId(docId) && isVerifiedUser()
+      allow create: if isValidId(docId) && isActiveStudentOrVerifiedUser()
         && isValidPrivateDocument(incoming())
         && incoming().id == docId
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time;
       allow update: if isValidId(docId) && isAdmin();
-      allow delete: if isValidId(docId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isValidId(docId) && isActiveStudentOrVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     match /notifications/{notificationId} {
       allow get: if isValidId(notificationId) && isSignedIn() && (existing().recipientId == request.auth.uid || isAdmin());
       allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.recipientId == request.auth.uid);
-      allow create: if isValidId(notificationId) && isVerifiedUser()
+      allow create: if isValidId(notificationId) && isActiveStudentOrVerifiedUser()
         && isValidNotification(incoming())
         && incoming().id == notificationId
         && incoming().senderId == request.auth.uid
@@ -717,7 +724,7 @@ service cloud.firestore {
             && exists(/databases/$(database)/documents/mte_submissions/$(incoming().relatedSubmissionId))
           )
         );
-      allow update: if isValidId(notificationId) && isVerifiedUser()
+      allow update: if isValidId(notificationId) && isActiveStudentOrVerifiedUser()
         && isValidNotification(incoming())
         && incoming().id == existing().id
         && incoming().recipientId == existing().recipientId
@@ -730,7 +737,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
           )
         );
-      allow delete: if isValidId(notificationId) && isVerifiedUser() && (existing().recipientId == request.auth.uid || isAdmin());
+      allow delete: if isValidId(notificationId) && isActiveStudentOrVerifiedUser() && (existing().recipientId == request.auth.uid || isAdmin());
     }
 
     match /foundation_settings/{settingId} {
@@ -748,7 +755,7 @@ service cloud.firestore {
     match /audit_logs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isBootstrapAdmin();
-      allow create: if isValidId(logId) && isVerifiedUser()
+      allow create: if isValidId(logId) && isActiveStudentOrVerifiedUser()
         && isValidAuditLog(incoming())
         && incoming().id == logId
         && incoming().actorId == request.auth.uid
@@ -804,7 +811,7 @@ service cloud.firestore {
           resource.data.assignedMentorId == request.auth.uid
         )
       );
-      allow create: if isValidId(messageId) && isVerifiedUser()
+      allow create: if isValidId(messageId) && isActiveStudentOrVerifiedUser()
         && isValidMteMessage(incoming())
         && incoming().id == messageId
         && incoming().authorId == request.auth.uid

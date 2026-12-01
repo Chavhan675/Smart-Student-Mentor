@@ -6,6 +6,8 @@ import {
   mteCycleSchema,
   mteMessageSchema,
   mteSubmissionValidationSchema,
+  studentPasswordLoginSchema,
+  studentPasswordRegisterSchema,
   studentQuickEntrySchema,
   studentRegistrationSchema,
   supportStatusUpdateSchema,
@@ -688,6 +690,45 @@ describe('Guruji Education Foundation — MTE & Validation Tests', () => {
         fullName: 'Ananya Kulkarni',
         institution: 'SGGS Institute',
         email: 'not-an-email',
+      }).success
+    ).toBe(false);
+  });
+
+  it('validates student first-time password registration and returning email+password login schemas', () => {
+    const registerOk = studentPasswordRegisterSchema.safeParse({
+      fullName: '  Rohan Patil ',
+      institution: ' COEP Technological University ',
+      email: 'Rohan@College.ac.in',
+      password: 'strongPassword123',
+    });
+    expect(registerOk.success).toBe(true);
+    if (registerOk.success) {
+      expect(registerOk.data.fullName).toBe('Rohan Patil');
+      expect(registerOk.data.email).toBe('rohan@college.ac.in');
+    }
+
+    expect(
+      studentPasswordRegisterSchema.safeParse({
+        fullName: 'Rohan Patil',
+        institution: 'COEP',
+        email: 'rohan@college.ac.in',
+        password: '12345', // < 6 chars
+      }).success
+    ).toBe(false);
+
+    const loginOk = studentPasswordLoginSchema.safeParse({
+      email: 'Rohan@College.ac.in',
+      password: 'strongPassword123',
+    });
+    expect(loginOk.success).toBe(true);
+    if (loginOk.success) {
+      expect(loginOk.data.email).toBe('rohan@college.ac.in');
+    }
+
+    expect(
+      studentPasswordLoginSchema.safeParse({
+        email: 'rohan@college.ac.in',
+        password: '',
       }).success
     ).toBe(false);
   });
