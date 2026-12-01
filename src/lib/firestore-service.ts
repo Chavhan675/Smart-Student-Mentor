@@ -125,6 +125,60 @@ export async function ensureBootstrapAdminRecords(uid: string, email: string, fu
   }
 }
 
+export function generatePermanentStudentCode(uid: string, academicYear: string): string {
+  const yearMatch = academicYear.match(/\d{2,4}/);
+  const yearPart = yearMatch ? yearMatch[0].slice(-2) : '26';
+  const uidCode = uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || 'SCHOLR';
+  return `GEF-${yearPart}-${uidCode}`;
+}
+
+export async function saveAccountCredentialHash(params: {
+  uid: string;
+  email: string;
+  passwordHash: string;
+}): Promise<void> {
+  const credPath = `account_credentials/${params.uid}`;
+  try {
+    const ref = doc(db, 'account_credentials', params.uid);
+    const existing = await getDoc(ref);
+    if (!existing.exists()) {
+      await setDoc(ref, {
+        uid: params.uid,
+        email: params.email,
+        passwordHash: params.passwordHash,
+        hashAlgorithm: 'bcrypt',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        passwordHash: params.passwordHash,
+        hashAlgorithm: 'bcrypt',
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, credPath);
+  }
+}
+
+export async function getAccountCredentialHash(
+  uid: string
+): Promise<{ passwordHash: string; hashAlgorithm: string } | null> {
+  try {
+    const snap = await getDoc(doc(db, 'account_credentials', uid));
+    if (!snap.exists()) return null;
+    const data = snap.data() as { passwordHash?: string; hashAlgorithm?: string };
+    if (!data.passwordHash) return null;
+    return {
+      passwordHash: data.passwordHash,
+      hashAlgorithm: data.hashAlgorithm || 'bcrypt',
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function registerStudentAccount(params: {
   uid: string;
   email: string;
@@ -140,6 +194,8 @@ export async function registerStudentAccount(params: {
   const studentPath = `student_profiles/${params.uid}`;
   const resolvedCourse = (params.courseOrGrade || '').trim() || 'Scholar';
   const resolvedYear = (params.academicYear || '').trim() || '2026-2027';
+  const resolvedCode =
+    (params.enrollmentCode || '').trim() || generatePermanentStudentCode(params.uid, resolvedYear);
   try {
     const accountData: UserAccount = {
       uid: params.uid,
@@ -154,7 +210,7 @@ export async function registerStudentAccount(params: {
       uid: params.uid,
       studentId: params.uid,
       fullName: params.fullName,
-      enrollmentCode: params.enrollmentCode || '',
+      enrollmentCode: resolvedCode,
       institution: params.institution,
       courseOrGrade: resolvedCourse,
       academicYear: resolvedYear,
@@ -198,7 +254,7 @@ export async function registerStudentAccount(params: {
         action: 'STUDENT_REGISTERED',
         targetType: 'student_profile',
         targetId: params.uid,
-        details: `Registered student profile at ${params.institution}`,
+        details: `Registered student profile (${resolvedCode}) at ${params.institution}`,
       });
     }
 

@@ -617,7 +617,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 setErrorMessage('');
                 setStatusMessage('');
                 if (!inviteEmail.includes('@')) {
-                  setErrorMessage('Enter a valid Google email address.');
+                  setErrorMessage('Enter a valid email address.');
                   return;
                 }
                 try {
@@ -648,7 +648,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             >
               <div className="flex-1 min-w-[220px]">
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Google Email Address
+                  Email Address
                 </label>
                 <input
                   type="email"

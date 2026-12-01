@@ -732,6 +732,18 @@ describe('Guruji Education Foundation — MTE & Validation Tests', () => {
       }).success
     ).toBe(false);
   });
+
+  it('generates deterministic permanent Student IDs linked to each student UID', async () => {
+    const { generatePermanentStudentCode } = await import('../src/lib/firestore-service.ts');
+    const codeA1 = generatePermanentStudentCode('abc123XYZ789', '2026-2027');
+    const codeA2 = generatePermanentStudentCode('abc123XYZ789', '2026-2027');
+    const codeB = generatePermanentStudentCode('def456UVW012', '2026-2027');
+
+    expect(codeA1).toBe('GEF-26-ABC123');
+    expect(codeA1).toBe(codeA2);
+    expect(codeB).not.toBe(codeA1);
+    expect(codeB).toMatch(/^GEF-\d{2}-[A-Z0-9]{6}$/);
+  });
 });
 
 

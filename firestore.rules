@@ -129,6 +129,18 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAccountCredential(data) {
+      return data.keys().hasAll(['uid', 'email', 'passwordHash', 'hashAlgorithm', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'passwordHash', 'hashAlgorithm', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 256
+        && data.passwordHash is string && data.passwordHash.size() >= 55 && data.passwordHash.size() <= 100
+        && data.passwordHash.matches('^\\$2[aby]\\$1[0-9]\\$.{50,70}$')
+        && data.hashAlgorithm == 'bcrypt'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidMteCycle(data) {
       return data.keys().hasAll(['id', 'academicYear', 'month', 'monthLabel', 'title', 'status', 'dueDate', 'createdBy', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'academicYear', 'month', 'monthLabel', 'title', 'instructions', 'status', 'dueDate', 'createdBy', 'createdAt', 'updatedAt'])
@@ -823,6 +835,27 @@ service cloud.firestore {
           get(/databases/$(database)/documents/mte_submissions/$(incoming().submissionId)).data.assignedMentorId == request.auth.uid
         );
       allow update, delete: if isValidId(messageId) && isAdmin();
+    }
+
+    match /account_credentials/{userId} {
+      allow get: if isValidId(userId) && isActiveStudentOrVerifiedUser() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isValidId(userId) && isActiveStudentOrVerifiedUser()
+        && isValidAccountCredential(incoming())
+        && request.auth.uid == userId
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isActiveStudentOrVerifiedUser()
+        && isValidAccountCredential(incoming())
+        && request.auth.uid == userId
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['passwordHash', 'hashAlgorithm', 'updatedAt']);
+      allow delete: if false;
     }
   }
 }

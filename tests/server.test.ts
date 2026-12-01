@@ -67,4 +67,37 @@ describe('Guruji Server API & Auth Enforcement', () => {
     const res = await fetch(`${baseUrl}/api/ai/jobs/job_12345`);
     expect(res.status).toBe(401);
   });
+
+  it('rejects unauthenticated POST /api/auth/password-hash and /api/auth/verify-password with 401', async () => {
+    const hashRes = await fetch(`${baseUrl}/api/auth/password-hash`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'securePassword123' }),
+    });
+    expect(hashRes.status).toBe(401);
+
+    const verifyRes = await fetch(`${baseUrl}/api/auth/verify-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        password: 'securePassword123',
+        passwordHash: '$2b$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ012345',
+      }),
+    });
+    expect(verifyRes.status).toBe(401);
+  });
+
+  it('hashes and verifies student passwords using bcrypt without storing plain text', async () => {
+    const { hashStudentPassword, verifyStudentPassword, isValidBcryptHash } = await import(
+      '../server/password-service.ts'
+    );
+    const plain = 'ScholarPass!2026';
+    const hash = await hashStudentPassword(plain);
+
+    expect(hash).not.toBe(plain);
+    expect(isValidBcryptHash(hash)).toBe(true);
+    expect(await verifyStudentPassword(plain, hash)).toBe(true);
+    expect(await verifyStudentPassword('WrongPass!2026', hash)).toBe(false);
+    await expect(hashStudentPassword('12345')).rejects.toThrow(/between 6 and 128 characters/i);
+  });
 });

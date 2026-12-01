@@ -328,6 +328,20 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "submissionId", "studentId", "authorId", "authorName", "authorRole", "message", "createdAt"]
+    },
+    "AccountCredential": {
+      "title": "AccountCredential",
+      "description": "Owner-isolated bcrypt password hash metadata linked 1:1 with user UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 256 },
+        "passwordHash": { "type": "string", "minLength": 55, "maxLength": 100, "pattern": "^\\$2[aby]\\$1[0-9]\\$.{50,70}$" },
+        "hashAlgorithm": { "type": "string", "enum": ["bcrypt"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "passwordHash", "hashAlgorithm", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -398,6 +412,10 @@
     "/mte_messages/{messageId}": {
       "schema": { "$ref": "#/entities/MteMessage" },
       "description": "Submission-scoped mentor-student Q&A discussion thread."
+    },
+    "/account_credentials/{userId}": {
+      "schema": { "$ref": "#/entities/AccountCredential" },
+      "description": "Owner-only bcrypt password hash storage linked to user account."
     }
   }
 }

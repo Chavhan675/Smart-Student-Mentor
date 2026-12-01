@@ -2,15 +2,15 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
-  signInWithPopup,
   signOut,
   updateProfile,
   type User,
 } from 'firebase/auth';
 import { X } from 'lucide-react';
-import { auth, googleAuthProvider } from './lib/firebase.ts';
+import { auth } from './lib/firebase.ts';
 import {
   studentPasswordLoginSchema,
   studentPasswordRegisterSchema,
@@ -19,6 +19,7 @@ import {
   checkMentorInvite,
   createOrUpdateCycle,
   ensureBootstrapAdminRecords,
+  getAccountCredentialHash,
   getFoundationSettings,
   getMentorProfile,
   getMyRoleRequest,
@@ -57,6 +58,7 @@ import {
   markNotificationRead,
   registerMentorAccount,
   registerStudentAccount,
+  saveAccountCredentialHash,
   submitRoleAccessRequest,
   switchBootstrapPortalRole,
 } from './lib/firestore-service.ts';
@@ -416,7 +418,12 @@ function MainApp() {
         }
 
         let account = await getUserAccount(user.uid);
-        if (!account && isBootstrapAdminEmail(user.email) && currentIntent === 'admin') {
+        if (
+          !account &&
+          user.emailVerified &&
+          isBootstrapAdminEmail(user.email) &&
+          currentIntent === 'admin'
+        ) {
           account = await ensureBootstrapAdminRecords(
             user.uid,
             user.email || '',
@@ -438,14 +445,14 @@ function MainApp() {
               } else {
                 account = null;
               }
-            } else if (explicitLogin === 'mentor' && account.role !== 'mentor') {
+            } else if (explicitLogin === 'mentor' && account.role !== 'mentor' && user.emailVerified) {
               account = await switchBootstrapPortalRole({
                 uid: user.uid,
                 email: user.email || '',
                 fullName: user.displayName || account.fullName,
                 targetRole: 'mentor',
               });
-            } else if (explicitLogin === 'admin' && account.role !== 'admin') {
+            } else if (explicitLogin === 'admin' && account.role !== 'admin' && user.emailVerified) {
               const adminAcc = await ensureBootstrapAdminRecords(
                 user.uid,
                 user.email || '',
@@ -523,6 +530,10 @@ function MainApp() {
 
         if (account) {
           setUserAccount(account);
+          if (account.role !== 'student' && !user.emailVerified) {
+            setAuthLoading(false);
+            return;
+          }
           setActiveTab('dashboard');
           try {
             await loadPortalData(account);
@@ -533,7 +544,7 @@ function MainApp() {
           }
         } else {
           setUserAccount(null);
-          if (user.email) {
+          if (user.email && user.emailVerified) {
             const [invite, req] = await Promise.all([
               checkMentorInvite(user.email),
               getMyRoleRequest(user.uid),
@@ -569,6 +580,61 @@ function MainApp() {
     }
   };
 
+  const hashAndPersistPasswordCredential = async (
+    user: User,
+    plainPassword: string
+  ): Promise<void> => {
+    const token = await user.getIdToken();
+    const res = await fetch('/api/auth/password-hash', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ password: plainPassword }),
+    });
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(payload.error || 'Failed to secure password credentials.');
+    }
+    const data = (await res.json()) as { passwordHash: string };
+    await saveAccountCredentialHash({
+      uid: user.uid,
+      email: (user.email || '').toLowerCase(),
+      passwordHash: data.passwordHash,
+    });
+  };
+
+  const verifyOrSyncPasswordCredential = async (
+    user: User,
+    plainPassword: string
+  ): Promise<void> => {
+    const existingCred = await getAccountCredentialHash(user.uid);
+    if (!existingCred) {
+      await hashAndPersistPasswordCredential(user, plainPassword);
+      return;
+    }
+    const token = await user.getIdToken();
+    const res = await fetch('/api/auth/verify-password', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        password: plainPassword,
+        passwordHash: existingCred.passwordHash,
+      }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { valid?: boolean };
+      if (!data.valid) {
+        // Synchronize bcrypt credential hash after an out-of-band Firebase password reset
+        await hashAndPersistPasswordCredential(user, plainPassword);
+      }
+    }
+  };
+
   const handleStudentRegisterWithPassword = async (data: {
     fullName: string;
     institution: string;
@@ -580,7 +646,7 @@ function MainApp() {
     if (!parsed.success) {
       throw new Error(
         parsed.error.issues[0]?.message ||
-          'Please fill in Student Name, College Name, Email Address, and Password.'
+          'Please fill in Student Full Name, College Name, Email Address, and Password.'
       );
     }
 
@@ -603,6 +669,7 @@ function MainApp() {
         parsed.data.password
       );
       await updateProfile(cred.user, { displayName: parsed.data.fullName }).catch(() => undefined);
+      await hashAndPersistPasswordCredential(cred.user, parsed.data.password);
       markReturningStudent();
     } catch (err) {
       clearPendingStudentAuth();
@@ -640,7 +707,8 @@ function MainApp() {
     }
 
     try {
-      await signInWithEmailAndPassword(auth, parsed.data.email, parsed.data.password);
+      const cred = await signInWithEmailAndPassword(auth, parsed.data.email, parsed.data.password);
+      await verifyOrSyncPasswordCredential(cred.user, parsed.data.password);
       markReturningStudent();
     } catch (err) {
       try {
@@ -654,7 +722,99 @@ function MainApp() {
     }
   };
 
-  const handleStudentPasswordReset = async (email: string) => {
+  const handleStaffLoginWithPassword = async (
+    portal: 'mentor' | 'admin',
+    data: { email: string; password: string }
+  ) => {
+    setAuthError('');
+    const parsed = studentPasswordLoginSchema.safeParse(data);
+    if (!parsed.success) {
+      throw new Error(
+        parsed.error.issues[0]?.message || 'Please enter your Email Address and Password.'
+      );
+    }
+
+    handleSelectIntendedPortal(portal);
+    try {
+      sessionStorage.setItem('guruji_explicit_login', portal);
+    } catch {
+      // ignore
+    }
+
+    try {
+      const cred = await signInWithEmailAndPassword(auth, parsed.data.email, parsed.data.password);
+      await verifyOrSyncPasswordCredential(cred.user, parsed.data.password);
+      if (!cred.user.emailVerified) {
+        await sendEmailVerification(cred.user).catch(() => undefined);
+      }
+    } catch (err) {
+      try {
+        sessionStorage.removeItem('guruji_explicit_login');
+      } catch {
+        // ignore
+      }
+      const msg = formatFirebaseStudentAuthError(err);
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+  };
+
+  const handleStaffRegisterWithPassword = async (
+    portal: 'mentor' | 'admin',
+    data: { fullName: string; email: string; password: string }
+  ) => {
+    setAuthError('');
+    const cleanName = data.fullName.trim();
+    const parsed = studentPasswordLoginSchema.safeParse({
+      email: data.email,
+      password: data.password,
+    });
+    if (cleanName.length < 2) {
+      throw new Error('Full name is required (at least 2 characters).');
+    }
+    if (!parsed.success) {
+      throw new Error(
+        parsed.error.issues[0]?.message || 'Please enter a valid Email Address and Password.'
+      );
+    }
+    if (parsed.data.password.length < 6) {
+      throw new Error('Password must be at least 6 characters long.');
+    }
+
+    handleSelectIntendedPortal(portal);
+    try {
+      sessionStorage.setItem('guruji_explicit_login', portal);
+    } catch {
+      // ignore
+    }
+
+    try {
+      const cred = await createUserWithEmailAndPassword(
+        auth,
+        parsed.data.email,
+        parsed.data.password
+      );
+      await updateProfile(cred.user, { displayName: cleanName }).catch(() => undefined);
+      await hashAndPersistPasswordCredential(cred.user, parsed.data.password);
+      if (!cred.user.emailVerified) {
+        await sendEmailVerification(cred.user).catch(() => undefined);
+      }
+    } catch (err) {
+      try {
+        sessionStorage.removeItem('guruji_explicit_login');
+      } catch {
+        // ignore
+      }
+      const msg = formatFirebaseStudentAuthError(err);
+      const code = (err as { code?: string } | null)?.code;
+      const wrapped = new Error(msg) as Error & { code?: string };
+      wrapped.code = code;
+      setAuthError(msg);
+      throw wrapped;
+    }
+  };
+
+  const handlePasswordReset = async (email: string) => {
     setAuthError('');
     const trimmed = email.trim().toLowerCase();
     if (!trimmed) {
@@ -668,28 +828,23 @@ function MainApp() {
     }
   };
 
-  const handleGoogleSignIn = async (portal: PortalIntent) => {
-    if (portal === 'student') {
-      handleSelectIntendedPortal('student');
-      return;
+  const handleResendVerificationEmail = async () => {
+    if (!auth.currentUser) {
+      throw new Error('Please sign in first.');
     }
-    setAuthError('');
-    handleSelectIntendedPortal(portal);
-    try {
-      sessionStorage.setItem('guruji_explicit_login', portal);
-    } catch {
-      // ignore
+    await sendEmailVerification(auth.currentUser);
+  };
+
+  const handleReloadEmailVerification = async (): Promise<boolean> => {
+    if (!auth.currentUser) return false;
+    await auth.currentUser.reload();
+    await auth.currentUser.getIdToken(true);
+    setFirebaseUser(auth.currentUser);
+    if (auth.currentUser.emailVerified) {
+      await syncSignedInUser(auth.currentUser);
+      return true;
     }
-    try {
-      await signInWithPopup(auth, googleAuthProvider);
-    } catch (err) {
-      try {
-        sessionStorage.removeItem('guruji_explicit_login');
-      } catch {
-        // ignore
-      }
-      setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
-    }
+    return false;
   };
 
   const handleSignOut = async () => {
@@ -710,17 +865,25 @@ function MainApp() {
     }
   };
 
-  if (!firebaseUser || !userAccount || (userAccount.role === 'student' && !studentProfile)) {
+  if (
+    !firebaseUser ||
+    !userAccount ||
+    (userAccount.role === 'student' && !studentProfile) ||
+    (userAccount.role !== 'student' && !firebaseUser.emailVerified)
+  ) {
     return (
       <AuthGate
         firebaseUser={firebaseUser}
         authLoading={authLoading}
         intendedPortal={intendedPortal}
         onSelectIntendedPortal={handleSelectIntendedPortal}
-        onGoogleSignIn={handleGoogleSignIn}
         onStudentRegisterWithPassword={handleStudentRegisterWithPassword}
         onStudentLoginWithPassword={handleStudentLoginWithPassword}
-        onStudentPasswordReset={handleStudentPasswordReset}
+        onStaffRegisterWithPassword={handleStaffRegisterWithPassword}
+        onStaffLoginWithPassword={handleStaffLoginWithPassword}
+        onPasswordReset={handlePasswordReset}
+        onResendVerificationEmail={handleResendVerificationEmail}
+        onReloadEmailVerification={handleReloadEmailVerification}
         onSignOut={handleSignOut}
         onActivateBootstrapAdmin={async () => {
           if (!firebaseUser?.email || !isBootstrapAdminEmail(firebaseUser.email)) {

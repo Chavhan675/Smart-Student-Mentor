@@ -17,7 +17,6 @@ interface AuthGateProps {
   authLoading: boolean;
   intendedPortal: PortalIntent;
   onSelectIntendedPortal: (portal: PortalIntent) => void;
-  onGoogleSignIn: (portal: PortalIntent) => Promise<void>;
   onStudentRegisterWithPassword: (data: {
     fullName: string;
     institution: string;
@@ -28,7 +27,17 @@ interface AuthGateProps {
     email: string;
     password: string;
   }) => Promise<void>;
-  onStudentPasswordReset: (email: string) => Promise<void>;
+  onStaffRegisterWithPassword: (
+    portal: 'mentor' | 'admin',
+    data: { fullName: string; email: string; password: string }
+  ) => Promise<void>;
+  onStaffLoginWithPassword: (
+    portal: 'mentor' | 'admin',
+    data: { email: string; password: string }
+  ) => Promise<void>;
+  onPasswordReset: (email: string) => Promise<void>;
+  onResendVerificationEmail: () => Promise<void>;
+  onReloadEmailVerification: () => Promise<boolean>;
   onSignOut: () => Promise<void>;
   onActivateBootstrapAdmin: () => Promise<void>;
   mentorInvite: MentorInvite | null;
@@ -57,10 +66,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   authLoading,
   intendedPortal,
   onSelectIntendedPortal,
-  onGoogleSignIn,
   onStudentRegisterWithPassword,
   onStudentLoginWithPassword,
-  onStudentPasswordReset,
+  onStaffRegisterWithPassword,
+  onStaffLoginWithPassword,
+  onPasswordReset,
+  onResendVerificationEmail,
+  onReloadEmailVerification,
   onSignOut,
   onActivateBootstrapAdmin,
   mentorInvite,
@@ -80,6 +92,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
       return 'register';
     }
   });
+  const [staffAuthMode, setStaffAuthMode] = useState<'login' | 'register'>('login');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [resetMessage, setResetMessage] = useState('');
@@ -90,6 +103,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [institution, setInstitution] = useState('');
   const [studentEmail, setStudentEmail] = useState(firebaseUser?.email || '');
   const [studentPassword, setStudentPassword] = useState('');
+
+  // Staff (Mentor / Admin) fields
+  const [staffFullName, setStaffFullName] = useState('');
+  const [staffEmail, setStaffEmail] = useState('');
+  const [staffPassword, setStaffPassword] = useState('');
 
   // Mentor fields
   const [expertise, setExpertise] = useState('');
@@ -105,17 +123,28 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const studentCardRef = useRef<HTMLDivElement | null>(null);
   const studentNameInputRef = useRef<HTMLInputElement | null>(null);
   const studentEmailInputRef = useRef<HTMLInputElement | null>(null);
+  const staffEmailInputRef = useRef<HTMLInputElement | null>(null);
 
-  const focusStudentLoginForm = () => {
-    onSelectIntendedPortal('student');
+  const focusPortalForm = (portal: PortalIntent, mode?: 'register' | 'login') => {
+    onSelectIntendedPortal(portal);
     setFormError('');
     setResetMessage('');
+    if (portal === 'student' && mode) {
+      setStudentAuthMode(mode);
+    } else if (portal !== 'student') {
+      setStaffAuthMode(mode === 'register' ? 'register' : 'login');
+    }
     setTimeout(() => {
       studentCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      if (studentAuthMode === 'login') {
-        studentEmailInputRef.current?.focus();
+      if (portal === 'student') {
+        const targetMode = mode || studentAuthMode;
+        if (targetMode === 'login') {
+          studentEmailInputRef.current?.focus();
+        } else {
+          studentNameInputRef.current?.focus();
+        }
       } else {
-        studentNameInputRef.current?.focus();
+        staffEmailInputRef.current?.focus();
       }
     }, 50);
   };
@@ -153,8 +182,92 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     );
   }
 
-  // Signed-in user needs profile registration
+  // Signed-in user needs verification (Mentor/Admin) or profile onboarding
   if (firebaseUser) {
+    if ((intendedPortal === 'mentor' || intendedPortal === 'admin') && !firebaseUser.emailVerified) {
+      return (
+        <div className="min-h-screen bg-[#F7F8F6] dark:bg-slate-950 py-12 px-6">
+          <div className="max-w-xl mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <p className="text-xs font-medium text-[#0F5C4D] dark:text-teal-400 mb-1">
+                  Email Verification · {firebaseUser.email}
+                </p>
+                <h1 className="font-display text-xl font-semibold text-slate-900 dark:text-slate-100">
+                  Verify Your Email to Open {intendedPortal === 'admin' ? 'Admin' : 'Mentor'} Portal
+                </h1>
+              </div>
+              <button
+                type="button"
+                onClick={() => void onSignOut()}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Sign Out
+              </button>
+            </div>
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              A verification link has been sent to <span className="font-semibold">{firebaseUser.email}</span>. Open your inbox, click the verification link, and then continue below.
+            </p>
+            {formError && (
+              <div className="p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-lg text-xs text-red-700 dark:text-red-300">
+                {formError}
+              </div>
+            )}
+            {resetMessage && (
+              <div className="p-3 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 rounded-lg text-xs text-emerald-700 dark:text-emerald-300">
+                {resetMessage}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={async () => {
+                  setSubmitting(true);
+                  setFormError('');
+                  setResetMessage('');
+                  try {
+                    const verified = await onReloadEmailVerification();
+                    if (!verified) {
+                      setFormError('Your email is not verified yet. Please click the verification link in your inbox first.');
+                    }
+                  } catch (err) {
+                    setFormError(err instanceof Error ? err.message : 'Unable to check verification status.');
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#0F5C4D] hover:bg-[#0B463A] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+              >
+                {submitting ? 'Checking...' : 'I Have Verified — Continue'}
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={async () => {
+                  setSubmitting(true);
+                  setFormError('');
+                  setResetMessage('');
+                  try {
+                    await onResendVerificationEmail();
+                    setResetMessage(`Verification email resent to ${firebaseUser.email}.`);
+                  } catch (err) {
+                    setFormError(err instanceof Error ? err.message : 'Unable to resend verification email.');
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }}
+                className="px-4 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Resend Verification Email
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen bg-[#F7F8F6] dark:bg-slate-950 py-12 px-6">
         <div className="max-w-3xl mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8">
@@ -546,7 +659,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           </span>
           <button
             type="button"
-            onClick={focusStudentLoginForm}
+            onClick={() => focusPortalForm('student', 'login')}
             className="px-4 py-2 text-xs font-medium text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Student Login
@@ -562,7 +675,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               Monthly Thinking Exercise &amp; Mentorship
             </h1>
             <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-              Create your student account once to access the portal immediately, then sign in anytime using only your email and password.
+              Register once with your details to create a permanent student account, then log in anytime with your email and password to view your MTE history, scores, and mentor guidance.
             </p>
 
             {/* Role Selector Box */}
@@ -598,7 +711,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 ))}
               </div>
 
-              {intendedPortal === 'student' && (
+              {intendedPortal === 'student' ? (
                 <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg">
                   <button
                     type="button"
@@ -613,7 +726,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
-                    New Student (Register)
+                    Create Student Account
                   </button>
                   <button
                     type="button"
@@ -628,7 +741,40 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
-                    Returning Student (Login)
+                    Student Login
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStaffAuthMode('login');
+                      setFormError('');
+                      setResetMessage('');
+                    }}
+                    className={`py-1.5 px-3 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                      staffAuthMode === 'login'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStaffAuthMode('register');
+                      setFormError('');
+                      setResetMessage('');
+                    }}
+                    className={`py-1.5 px-3 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                      staffAuthMode === 'register'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    {intendedPortal === 'mentor' ? 'New Mentor Account' : 'First-Time Setup'}
                   </button>
                 </div>
               )}
@@ -638,18 +784,22 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   {intendedPortal === 'student'
                     ? studentAuthMode === 'register'
                       ? 'Create Student Account'
-                      : 'Student Sign In'
+                      : 'Student Login'
                     : intendedPortal === 'mentor'
-                    ? 'Mentor Login & Access Request'
-                    : 'Foundation Admin Sign In'}
+                    ? staffAuthMode === 'login'
+                      ? 'Mentor Login'
+                      : 'Create Mentor / Staff Account'
+                    : staffAuthMode === 'login'
+                    ? 'Foundation Admin Login'
+                    : 'Foundation Coordinator Registration'}
                 </p>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                   {intendedPortal === 'student'
                     ? studentAuthMode === 'register'
-                      ? 'Enter your Student Name, College Name, Email Address, and Password to create your account and enter the portal right away.'
-                      : 'Enter only your registered Email Address and Password to access your Student Dashboard and previous MTE history.'
+                      ? 'Enter your Student Full Name, College Name, Email Address, and Password to create your permanent account.'
+                      : 'Enter your registered Email Address and Password to access your Student Dashboard and previous records.'
                     : intendedPortal === 'mentor'
-                    ? 'Invited mentors enter directly upon Google sign-in; new mentors can submit an authorization request in one step.'
+                    ? 'Sign in with your authorized mentor email and password, or create an account to submit a mentor authorization request.'
                     : 'For designated Guruji Education Foundation coordinators managing MTE cycles, mentor assignments, and settings.'}
                 </p>
               </div>
@@ -708,7 +858,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                         htmlFor="student-full-name"
                         className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                       >
-                        Student Name
+                        Student Full Name
                       </label>
                       <input
                         id="student-full-name"
@@ -788,7 +938,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                       disabled={submitting}
                       className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 text-sm font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                     >
-                      {submitting ? 'Creating Account...' : 'Create Account & Access Website'}
+                      {submitting ? 'Creating Account...' : 'Create Account'}
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </form>
@@ -854,7 +1004,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                             setFormError('');
                             setResetMessage('');
                             try {
-                              await onStudentPasswordReset(studentEmail);
+                              await onPasswordReset(studentEmail);
                               setResetMessage(
                                 `Password reset link sent to ${studentEmail.trim().toLowerCase()}.`
                               );
@@ -896,22 +1046,216 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                       disabled={submitting}
                       className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 text-sm font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                     >
-                      {submitting ? 'Signing In...' : 'Sign In as Student'}
+                      {submitting ? 'Logging In...' : 'Login'}
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </form>
                 )
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void onGoogleSignIn(intendedPortal)}
-                  className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 text-sm font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg transition-colors cursor-pointer"
+              ) : staffAuthMode === 'register' ? (
+                <form
+                  className="space-y-3.5"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setFormError('');
+                    setResetMessage('');
+                    setSubmitting(true);
+                    try {
+                      await onStaffRegisterWithPassword(intendedPortal, {
+                        fullName: staffFullName,
+                        email: staffEmail,
+                        password: staffPassword,
+                      });
+                    } catch (err) {
+                      const code = (err as { code?: string } | null)?.code;
+                      if (code === 'auth/email-already-in-use') {
+                        setStaffAuthMode('login');
+                      }
+                      setFormError(
+                        err instanceof Error ? err.message : 'Unable to create account.'
+                      );
+                    } finally {
+                      setSubmitting(false);
+                    }
+                  }}
                 >
-                  {intendedPortal === 'mentor'
-                    ? 'Sign In / Register as Mentor (Google)'
-                    : 'Sign In as Foundation Admin (Google)'}
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                  <div>
+                    <label
+                      htmlFor="staff-full-name"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    >
+                      Full Name
+                    </label>
+                    <input
+                      id="staff-full-name"
+                      type="text"
+                      required
+                      value={staffFullName}
+                      onChange={(e) => setStaffFullName(e.target.value)}
+                      placeholder="Your full name"
+                      className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="staff-register-email"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    >
+                      Email Address
+                    </label>
+                    <input
+                      id="staff-register-email"
+                      ref={staffEmailInputRef}
+                      type="email"
+                      required
+                      value={staffEmail}
+                      onChange={(e) => setStaffEmail(e.target.value)}
+                      placeholder="name@foundation.org"
+                      className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="staff-register-password"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    >
+                      Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="staff-register-password"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={staffPassword}
+                        onChange={(e) => setStaffPassword(e.target.value)}
+                        placeholder="Create a password (min. 6 characters)"
+                        className="w-full px-3.5 py-2.5 pr-10 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 text-sm font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                  >
+                    {submitting
+                      ? 'Creating Account...'
+                      : intendedPortal === 'mentor'
+                      ? 'Create Mentor Account'
+                      : 'Create Coordinator Account'}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+              ) : (
+                <form
+                  className="space-y-3.5"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setFormError('');
+                    setResetMessage('');
+                    setSubmitting(true);
+                    try {
+                      await onStaffLoginWithPassword(intendedPortal, {
+                        email: staffEmail,
+                        password: staffPassword,
+                      });
+                    } catch (err) {
+                      setFormError(err instanceof Error ? err.message : 'Unable to sign in.');
+                    } finally {
+                      setSubmitting(false);
+                    }
+                  }}
+                >
+                  <div>
+                    <label
+                      htmlFor="staff-login-email"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    >
+                      Email Address
+                    </label>
+                    <input
+                      id="staff-login-email"
+                      ref={staffEmailInputRef}
+                      type="email"
+                      required
+                      value={staffEmail}
+                      onChange={(e) => setStaffEmail(e.target.value)}
+                      placeholder="name@foundation.org"
+                      className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="staff-login-password"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      >
+                        Password
+                      </label>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setFormError('');
+                          setResetMessage('');
+                          try {
+                            await onPasswordReset(staffEmail);
+                            setResetMessage(
+                              `Password reset link sent to ${staffEmail.trim().toLowerCase()}.`
+                            );
+                          } catch (err) {
+                            setFormError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Unable to send password reset email.'
+                            );
+                          }
+                        }}
+                        className="text-[11px] font-medium text-[#0F5C4D] dark:text-teal-400 hover:underline cursor-pointer"
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <input
+                        id="staff-login-password"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        value={staffPassword}
+                        onChange={(e) => setStaffPassword(e.target.value)}
+                        placeholder="Enter your password"
+                        className="w-full px-3.5 py-2.5 pr-10 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:border-[#0F5C4D]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 text-sm font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                  >
+                    {submitting
+                      ? 'Signing In...'
+                      : intendedPortal === 'mentor'
+                      ? 'Sign In as Mentor'
+                      : 'Sign In as Foundation Admin'}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
               )}
             </div>
           </div>
@@ -949,10 +1293,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
             <button
               type="button"
-              onClick={focusStudentLoginForm}
+              onClick={() => focusPortalForm('student')}
               className="text-left text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 hover:underline cursor-pointer"
             >
-              Open Student Login / Registration →
+              Open Student Login / Create Account →
             </button>
           </div>
 
@@ -970,7 +1314,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => void onGoogleSignIn('mentor')}
+              onClick={() => focusPortalForm('mentor', 'login')}
               className="text-left text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 hover:underline cursor-pointer"
             >
               Open Mentor Login / Request →
@@ -991,7 +1335,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => void onGoogleSignIn('admin')}
+              onClick={() => focusPortalForm('admin', 'login')}
               className="text-left text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 hover:underline cursor-pointer"
             >
               Open Admin Sign In →

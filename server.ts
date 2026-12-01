@@ -10,6 +10,11 @@ import {
   type AuthenticatedRequest,
 } from './server/auth-middleware.ts';
 import { runMteAiAnalysis } from './server/ai-engine.ts';
+import {
+  hashStudentPassword,
+  isValidBcryptHash,
+  verifyStudentPassword,
+} from './server/password-service.ts';
 import type { NarrativeReportSections, StructuredAiAnalysis } from './src/types/mte.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -55,6 +60,46 @@ export async function createApp() {
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'guruji-smart-student-mentor' });
   });
+
+  // Hash student password using bcryptjs (never stores or logs plain-text passwords)
+  app.post(
+    '/api/auth/password-hash',
+    requireFirebaseAuth,
+    aiRateLimit(30, 15 * 60 * 1000),
+    async (req: AuthenticatedRequest, res) => {
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      if (password.length < 6 || password.length > 128) {
+        res.status(400).json({ error: 'Password must be between 6 and 128 characters.' });
+        return;
+      }
+      try {
+        const passwordHash = await hashStudentPassword(password);
+        res.json({ passwordHash, hashAlgorithm: 'bcrypt' });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Unable to hash password.',
+        });
+      }
+    }
+  );
+
+  // Verify password against stored bcrypt hash
+  app.post(
+    '/api/auth/verify-password',
+    requireFirebaseAuth,
+    aiRateLimit(30, 15 * 60 * 1000),
+    async (req: AuthenticatedRequest, res) => {
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const passwordHash =
+        typeof req.body?.passwordHash === 'string' ? req.body.passwordHash : '';
+      if (!password || !isValidBcryptHash(passwordHash)) {
+        res.status(400).json({ error: 'Invalid credential verification payload.' });
+        return;
+      }
+      const valid = await verifyStudentPassword(password, passwordHash);
+      res.json({ valid });
+    }
+  );
 
   // Start background AI analysis job (with duplicate-job guard)
   app.post(
