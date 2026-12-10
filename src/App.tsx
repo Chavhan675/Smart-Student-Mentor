@@ -172,7 +172,6 @@ function MainApp() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState('');
-  const [portalError, setPortalError] = useState('');
 
   const [userAccount, setUserAccount] = useState<UserAccount | null>(null);
   const [mentorInvite, setMentorInvite] = useState<MentorInvite | null>(null);
@@ -249,7 +248,6 @@ function MainApp() {
 
     // Ensure Auth ID token is ready before issuing Firestore queries
     await activeUser.getIdToken();
-    setPortalError('');
 
     const [loadedSettings, notifs] = await Promise.all([
       getFoundationSettings(),
@@ -534,9 +532,7 @@ function MainApp() {
           try {
             await loadPortalData(account);
           } catch (loadErr) {
-            setPortalError(
-              loadErr instanceof Error ? loadErr.message : 'Unable to refresh some portal records.'
-            );
+            console.warn('Unable to refresh some portal records:', loadErr);
           }
         } else {
           setUserAccount(null);
@@ -875,7 +871,7 @@ function MainApp() {
     try {
       await loadPortalData(userAccount);
     } catch (err) {
-      setPortalError(err instanceof Error ? err.message : 'Failed to refresh portal data.');
+      console.warn('Failed to refresh portal data:', err);
     }
   };
 
@@ -1002,7 +998,7 @@ function MainApp() {
           { id: 'dashboard', label: 'Overview' },
           { id: 'users', label: 'Users & Mentors' },
           { id: 'cycles', label: 'MTE Cycles' },
-          { id: 'settings', label: 'Settings & Audit' },
+          { id: 'settings', label: 'Settings & Activity' },
         ];
 
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -1022,18 +1018,6 @@ function MainApp() {
       />
 
       <main className="max-w-[1360px] mx-auto px-6 py-8">
-        {portalError && (
-          <div className="mb-6 p-4 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-xl flex items-center justify-between gap-4 text-sm text-red-700 dark:text-red-300">
-            <span>{portalError}</span>
-            <button
-              type="button"
-              onClick={() => setPortalError('')}
-              className="text-xs underline cursor-pointer"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
         {userAccount.role === 'student' && studentProfile && (
           <StudentPortal
             activeTab={activeTab}
@@ -1126,10 +1110,8 @@ function MainApp() {
                             try {
                               await markNotificationRead(n.id);
                               await handleRefreshAll();
-                            } catch (err) {
-                              setPortalError(
-                                err instanceof Error ? err.message : 'Unable to mark notification read.'
-                              );
+                            } catch {
+                              // silent non-blocking notification update
                             }
                           }}
                           className="text-[11px] font-medium text-[#0F5C4D] dark:text-teal-400 hover:underline cursor-pointer shrink-0"

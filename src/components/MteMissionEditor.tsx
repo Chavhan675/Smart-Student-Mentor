@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  Award,
   CheckCircle2,
   FileUp,
   Lock,
@@ -53,6 +52,25 @@ function clampNumber(raw: string, min: number, max: number, fallback: number): n
   const parsed = Number(raw);
   if (!Number.isFinite(parsed)) return fallback;
   return Math.min(max, Math.max(min, parsed));
+}
+
+const VALIDATION_SECTION_LABELS: Record<string, string> = {
+  academicProgress: 'Section 1 (Academic Progress)',
+  coCurricular: 'Section 2 (Activities & Plan)',
+  financialRequirements: 'Section 3 (Financial Requirement)',
+  difficulties: 'Section 4 (Difficulties)',
+  examResults: 'Section 5 (Exam Results)',
+  readingRecords: 'Section 6 (Reading & Videos)',
+  habits: 'Section 7 (Daily Habits)',
+  socialLearning: 'Section 8 (New Connections)',
+  essay: 'Section 9 (Monthly Essay)',
+  actionPlan: 'Section 10 (Action Plan)',
+};
+
+function formatFriendlyValidationIssue(path: PropertyKey[], message: string): string {
+  const rootKey = typeof path[0] === 'string' ? path[0] : '';
+  const friendlySection = VALIDATION_SECTION_LABELS[rootKey];
+  return friendlySection ? `${friendlySection}: ${message}` : message;
 }
 
 export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
@@ -183,7 +201,9 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
     });
     if (!parsed.success) {
       setValidationErrors(
-        parsed.error.issues.map((issue) => `${issue.path.join(' > ')}: ${issue.message}`)
+        parsed.error.issues.map((issue) =>
+          formatFriendlyValidationIssue(issue.path, issue.message)
+        )
       );
       return false;
     }
@@ -268,12 +288,8 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                 : savingState === 'saved'
                 ? `Saved at ${lastSavedAt}`
                 : savingState === 'error'
-                ? 'Autosave retrying'
+                ? 'Saving...'
                 : 'Draft ready'}
-            </span>
-            <span className="font-mono text-xs font-semibold tabular-nums text-[#B4690E] dark:text-amber-400 flex items-center gap-1">
-              <Award className="w-3.5 h-3.5" />
-              {draft.xpEarned} XP
             </span>
             <button
               type="button"
@@ -288,7 +304,7 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
               onClick={() => void handleOpenFinalReview()}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg transition-colors cursor-pointer"
             >
-              Final Review &amp; Submit
+              Review &amp; Submit
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -297,7 +313,7 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
         {/* Progress Bar */}
         <div className="mt-5 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
-            <span>Student Sections Completed ({completedCount} / 10 required before Mentor Review)</span>
+            <span>Sections Completed ({completedCount} of 10)</span>
             <span className="font-mono tabular-nums font-medium">{progressPct}%</span>
           </div>
           <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -347,9 +363,6 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                         {mission.sectionNumber}/11
                       </span>
                     )}
-                    <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-                      {mission.xpValue > 0 ? `+${mission.xpValue} XP` : 'No XP'}
-                    </span>
                   </div>
                 </div>
               </button>
@@ -448,8 +461,7 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
             <>
               <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
                 <p className="text-xs font-medium text-[#0F5C4D] dark:text-teal-400">
-                  Section {currentMission.sectionNumber} of 11 ·{' '}
-                  {currentMission.xpValue > 0 ? `+${currentMission.xpValue} XP` : 'Confidential (0 XP)'}
+                  Section {currentMission.sectionNumber} of 11
                 </p>
                 <h2 className="font-display text-xl font-semibold text-slate-900 dark:text-slate-100 mt-1">
                   {currentMission.officialTitle}
@@ -1819,10 +1831,10 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                 <div className="py-8 text-center space-y-3">
                   <Lock className="w-6 h-6 text-slate-400 mx-auto" />
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Section 11 — Reserved for Your Assigned Mentor
+                    Section 11 — For Your Mentor
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-                    After you submit your Monthly Thinking Exercise and AI analysis completes, your Guruji Education Foundation mentor will read your responses and publish their independent observations and ratings here.
+                    After you submit your Monthly Thinking Exercise, your mentor will read your answers and add their feedback here.
                   </p>
                 </div>
               )}
@@ -1831,7 +1843,7 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
               {submissionDocs.length > 0 && (
                 <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
                   <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Private Attached Documents ({submissionDocs.length})
+                    Attached Files ({submissionDocs.length})
                   </h4>
                   <div className="space-y-1.5">
                     {submissionDocs.map((d) => (
@@ -1839,7 +1851,7 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                         key={d.id}
                         className="flex items-center justify-between text-xs py-1.5 px-3 bg-slate-50 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800"
                       >
-                        <span className="truncate font-mono">{d.storagePath}</span>
+                        <span className="truncate">{d.fileName}</span>
                         <button
                           type="button"
                           onClick={async () => {
@@ -1869,7 +1881,7 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  Previous Mission
+                  Previous Section
                 </button>
 
                 {activeSection < 11 ? (
@@ -1878,7 +1890,7 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                     onClick={() => setActiveSection((s) => Math.min(11, s + 1))}
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg cursor-pointer"
                   >
-                    Next Mission
+                    Next Section
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 ) : (
@@ -1887,7 +1899,7 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                     onClick={() => void handleOpenFinalReview()}
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg cursor-pointer"
                   >
-                    Proceed to Final Review
+                    Review &amp; Submit
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 )}
@@ -1902,10 +1914,10 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
             <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-              Confirm MTE Submission
+              Submit Monthly Thinking Exercise
             </h3>
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Submitting your {draft.monthLabel} ({draft.academicYear}) Monthly Thinking Exercise permanently records your reflection and starts your AI Growth Analysis. Continue?
+              Submit your {draft.monthLabel} ({draft.academicYear}) Monthly Thinking Exercise now? Your answers will be saved and your growth report will open automatically.
             </p>
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
@@ -1922,7 +1934,7 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                 onClick={() => void handleConfirmedSubmit()}
                 className="px-4 py-2 text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] disabled:opacity-60 rounded-lg cursor-pointer"
               >
-                {submitting ? 'Submitting & Starting AI...' : 'Confirm & Submit'}
+                {submitting ? 'Submitting...' : 'Submit Now'}
               </button>
             </div>
           </div>

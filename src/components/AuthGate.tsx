@@ -676,7 +676,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               Monthly Thinking Exercise &amp; Mentorship
             </h1>
             <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-              Register once with your details to create a permanent student account, then log in anytime with your email and password to view your MTE history, scores, and mentor guidance.
+              Create your account once, or log in anytime to fill your monthly MTE, view your growth report, and read mentor feedback.
             </p>
 
             {/* Role Selector Box */}
@@ -727,7 +727,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
-                    Create Student Account
+                    Create Account
                   </button>
                   <button
                     type="button"
@@ -742,7 +742,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
-                    Already Registered Student
+                    Student Login
                   </button>
                 </div>
               ) : (
@@ -775,33 +775,33 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
-                    {intendedPortal === 'mentor' ? 'New Mentor Account' : 'First-Time Setup'}
+                    {intendedPortal === 'mentor' ? 'New Mentor' : 'First-Time Setup'}
                   </button>
                 </div>
               )}
 
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {intendedPortal === 'student'
                     ? studentAuthMode === 'register'
                       ? 'Create Student Account'
-                      : 'Already Registered Student'
+                      : 'Student Login'
                     : intendedPortal === 'mentor'
                     ? staffAuthMode === 'login'
                       ? 'Mentor Login'
-                      : 'Create Mentor / Staff Account'
+                      : 'Create Mentor Account'
                     : staffAuthMode === 'login'
-                    ? 'Foundation Admin Login'
-                    : 'Foundation Coordinator Registration'}
+                    ? 'Admin Login'
+                    : 'Admin Setup'}
                 </p>
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   {intendedPortal === 'student'
                     ? studentAuthMode === 'register'
-                      ? 'Enter your Student Full Name, College Name, Email Address, and Password to create your permanent account.'
-                      : 'Already registered? Enter your Email Address and Password to access your Student Dashboard and saved records.'
+                      ? 'New here? Fill in these 4 details once to set up your account.'
+                      : 'Sign in with your email and password.'
                     : intendedPortal === 'mentor'
-                    ? 'Sign in with your authorized mentor email and password, or create an account to submit a mentor authorization request.'
-                    : 'For designated Guruji Education Foundation coordinators managing MTE cycles, mentor assignments, and settings.'}
+                    ? 'Sign in or request mentor access.'
+                    : 'Sign in as a Foundation coordinator.'}
                 </p>
               </div>
 
@@ -1326,7 +1326,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 </h2>
               </div>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Complete your 11-section Monthly Thinking Exercise, write your monthly essay, track personal growth, and read your full feedback reports.
+                Fill your monthly MTE and essay, track your progress, and view your reports.
               </p>
             </div>
             <button
@@ -1334,7 +1334,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               onClick={() => focusPortalForm('student')}
               className="text-left text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 hover:underline cursor-pointer"
             >
-              Open Student Login / Create Account →
+              Go to Student Portal →
             </button>
           </div>
 
@@ -1347,7 +1347,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 </h2>
               </div>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Review assigned students&apos; full MTE submissions alongside growth and essay reports, track progress trends, and publish personalized guidance.
+                Review your students&apos; monthly submissions, follow their progress, and share feedback.
               </p>
             </div>
             <button
@@ -1355,7 +1355,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               onClick={() => focusPortalForm('mentor', 'login')}
               className="text-left text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 hover:underline cursor-pointer"
             >
-              Open Mentor Login / Request →
+              Go to Mentor Login →
             </button>
           </div>
 
@@ -1368,7 +1368,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 </h2>
               </div>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Publish MTE cycles, authorize mentors, assign student-mentor pairs, and monitor progress across the Foundation.
+                Manage monthly MTE cycles, assign mentors to students, and review Foundation activity.
               </p>
             </div>
             <button
@@ -1376,7 +1376,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               onClick={() => focusPortalForm('admin', 'login')}
               className="text-left text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 hover:underline cursor-pointer"
             >
-              Open Admin Sign In →
+              Go to Admin Login →
             </button>
           </div>
         </section>

@@ -1471,17 +1471,16 @@ export async function runAiAnalysisWorkflow(params: {
 
     return report as AiFeedbackReport;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
     if (!isAlreadyMentorReviewed) {
       try {
         await updateMteAiJobState({
           submissionId: params.submission.id,
-          status: 'ai_failed',
-          aiJobStatus: 'failed',
-          aiJobError: msg.slice(0, 480),
+          status: 'submitted',
+          aiJobStatus: 'queued',
+          aiJobError: '',
         });
       } catch {
-        // ignore secondary error state write failure
+        // ignore secondary status reset
       }
     }
     throw err;

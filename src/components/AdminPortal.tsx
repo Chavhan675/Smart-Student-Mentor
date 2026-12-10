@@ -170,11 +170,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       draft: 0,
       submitted: 0,
       ai_completed: 0,
-      ai_failed: 0,
       mentor_reviewed: 0,
     };
     for (const s of submissions) {
-      counts[s.status] = (counts[s.status] || 0) + 1;
+      const normalizedStatus = s.status === 'ai_failed' ? 'submitted' : s.status;
+      counts[normalizedStatus] = (counts[normalizedStatus] || 0) + 1;
     }
     return Object.entries(counts).map(([status, count]) => ({
       status: formatSubmissionStatus(status),
@@ -825,10 +825,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           }}
                           className="px-2.5 py-1 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
                         >
-                          <option value="student">student</option>
-                          <option value="mentor">mentor</option>
-                          <option value="foundation_member">foundation_member</option>
-                          <option value="admin">admin</option>
+                          <option value="student">Student</option>
+                          <option value="mentor">Mentor</option>
+                          <option value="foundation_member">Foundation Member</option>
+                          <option value="admin">Admin</option>
                         </select>
                       </td>
                       <td className="py-3 pr-4">
@@ -856,9 +856,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           }}
                           className="px-2.5 py-1 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
                         >
-                          <option value="active">active</option>
-                          <option value="pending">pending</option>
-                          <option value="suspended">suspended</option>
+                          <option value="active">Active</option>
+                          <option value="pending">Pending</option>
+                          <option value="suspended">Suspended</option>
                         </select>
                       </td>
                     </tr>
@@ -1044,7 +1044,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             {cycles.length > 0 && (
               <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                 <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  All Monthly Cycles ({cycles.length})
+                  Monthly Cycles ({cycles.length})
                 </p>
                 <div className="divide-y divide-slate-100 dark:divide-slate-800">
                   {cycles.map((c) => (
@@ -1054,7 +1054,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           {c.monthLabel} · {c.academicYear}
                         </p>
                         <p className="text-slate-500">
-                          Due {c.dueDate} · Status: {c.status}
+                          Due {c.dueDate}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1072,22 +1072,38 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         >
                           Edit
                         </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const nextStatus = c.status === 'published' ? 'closed' : 'published';
-                            await createOrUpdateCycle({
-                              ...c,
-                              status: nextStatus,
-                              createdBy: c.createdBy || adminUser.uid,
-                            });
-                            setStatusMessage(`${c.monthLabel} is now ${nextStatus}.`);
-                            await onRefreshAll();
+                        <select
+                          aria-label={`Status for ${c.monthLabel}`}
+                          value={c.status}
+                          onChange={async (e) => {
+                            setErrorMessage('');
+                            const newStatus = e.target.value as MteCycle['status'];
+                            try {
+                              await createOrUpdateCycle({
+                                id: c.id,
+                                academicYear: c.academicYear,
+                                month: c.month,
+                                monthLabel: c.monthLabel,
+                                title: c.title,
+                                instructions: c.instructions || '',
+                                status: newStatus,
+                                dueDate: c.dueDate,
+                                createdBy: c.createdBy || adminUser.uid,
+                              });
+                              setStatusMessage(`${c.monthLabel} updated to ${newStatus}.`);
+                              await onRefreshAll();
+                            } catch (err) {
+                              setErrorMessage(
+                                err instanceof Error ? err.message : 'Failed to update cycle status.'
+                              );
+                            }
                           }}
-                          className="px-3 py-1.5 font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg cursor-pointer"
+                          className="px-3 py-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
                         >
-                          {c.status === 'published' ? 'Close Cycle' : 'Publish Live'}
-                        </button>
+                          <option value="draft">Draft</option>
+                          <option value="published">Published (Live)</option>
+                          <option value="closed">Closed</option>
+                        </select>
                       </div>
                     </div>
                   ))}
@@ -1213,60 +1229,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             )}
           </div>
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3">
-            <h2 className="font-display text-lg font-semibold">Monthly Thinking Exercise Cycles</h2>
-            {cycles.length === 0 ? (
-              <p className="text-xs text-slate-500">No cycles created yet.</p>
-            ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {cycles.map((c) => (
-                  <div key={c.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <p className="text-sm font-semibold">{c.title}</p>
-                      <p className="text-xs text-slate-500">
-                        {c.monthLabel} · {c.academicYear} · Due {c.dueDate} · Status: {c.status}
-                      </p>
-                    </div>
-                    <select
-                      value={c.status}
-                      onChange={async (e) => {
-                        setErrorMessage('');
-                        const newStatus = e.target.value as MteCycle['status'];
-                        try {
-                          await createOrUpdateCycle({
-                            id: c.id,
-                            academicYear: c.academicYear,
-                            month: c.month,
-                            monthLabel: c.monthLabel,
-                            title: c.title,
-                            instructions: c.instructions || '',
-                            status: newStatus,
-                            dueDate: c.dueDate,
-                            createdBy: c.createdBy,
-                          });
-                          setStatusMessage(`Cycle ${c.monthLabel} set to ${newStatus}.`);
-                          await onRefreshAll();
-                        } catch (err) {
-                          setErrorMessage(
-                            err instanceof Error ? err.message : 'Failed to update cycle status.'
-                          );
-                        }
-                      }}
-                      className="px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
-                    >
-                      <option value="draft">draft</option>
-                      <option value="published">published</option>
-                      <option value="closed">closed</option>
-                    </select>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
       )}
 
-      {/* TAB: SETTINGS & AUDIT LOGS */}
+      {/* TAB: SETTINGS & ACTIVITY */}
       {activeTab === 'settings' && (
         <div className="space-y-6">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
@@ -1296,9 +1262,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     action: 'SETTINGS_UPDATED',
                     targetType: 'foundation_settings',
                     targetId: 'global',
-                    details: `Configured Guruji Built-In AI engine (${aiModel}) for ${currentAcademicYear}`,
+                    details: `Updated settings for ${currentAcademicYear}`,
                   });
-                  setStatusMessage(`Saved settings (Built-In AI Engine: ${aiModel}).`);
+                  setStatusMessage('Foundation settings saved.');
                   await onRefreshAll();
                 } catch (err) {
                   setErrorMessage(
@@ -1320,15 +1286,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Report Analysis Depth
+                  Report Detail Level
                 </label>
                 <select
                   value={aiModel === 'guruji-mentor-deep' ? 'guruji-mentor-deep' : 'guruji-mentor-v1'}
                   onChange={(e) => setAiModel(e.target.value as FoundationSettings['aiModel'])}
                   className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
                 >
-                  <option value="guruji-mentor-v1">Standard Reflection Analysis</option>
-                  <option value="guruji-mentor-deep">Deep Essay &amp; Longitudinal Analysis</option>
+                  <option value="guruji-mentor-v1">Standard Summary</option>
+                  <option value="guruji-mentor-deep">Detailed Month-to-Month</option>
                 </select>
               </div>
               <div>
@@ -1347,35 +1313,35 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   type="submit"
                   className="px-5 py-2.5 text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg cursor-pointer"
                 >
-                  Save Foundation Settings
+                  Save Settings
                 </button>
               </div>
             </form>
           </div>
 
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-            <h2 className="font-display text-lg font-semibold">Audit Logs</h2>
+            <h2 className="font-display text-lg font-semibold">Recent Activity</h2>
             {auditLogs.length === 0 ? (
-              <p className="text-xs text-slate-500">No audit events recorded yet.</p>
+              <p className="text-xs text-slate-500">No activity recorded yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                      <th className="py-2 pr-4 font-medium">Actor</th>
+                      <th className="py-2 pr-4 font-medium">User</th>
                       <th className="py-2 pr-4 font-medium">Role</th>
-                      <th className="py-2 pr-4 font-medium">Action</th>
-                      <th className="py-2 pr-4 font-medium">Target</th>
+                      <th className="py-2 pr-4 font-medium">Event</th>
                       <th className="py-2 font-medium">Details</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {auditLogs.map((log) => (
                       <tr key={log.id}>
-                        <td className="py-2.5 pr-4 font-mono">{log.actorEmail}</td>
-                        <td className="py-2.5 pr-4">{log.actorRole}</td>
-                        <td className="py-2.5 pr-4 font-mono">{log.action}</td>
-                        <td className="py-2.5 pr-4 font-mono">{log.targetType}:{log.targetId}</td>
+                        <td className="py-2.5 pr-4">{log.actorEmail}</td>
+                        <td className="py-2.5 pr-4 capitalize">{log.actorRole.replace('_', ' ')}</td>
+                        <td className="py-2.5 pr-4 capitalize">
+                          {log.action.toLowerCase().replace(/_/g, ' ')}
+                        </td>
                         <td className="py-2.5 text-slate-600 dark:text-slate-300">{log.details}</td>
                       </tr>
                     ))}

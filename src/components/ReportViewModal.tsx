@@ -32,21 +32,21 @@ const NARRATIVE_SECTION_LABELS: Array<{
   key: keyof AiFeedbackReport['narrativeReport'];
   title: string;
 }> = [
-  { key: 'studentAndPeriodDetails', title: '1. Student & Reporting-Period Details' },
-  { key: 'overallGrowthReflection', title: '2. Overall Growth Reflection' },
-  { key: 'monthlyEssayEvaluation', title: '3. Monthly Essay Evaluation' },
+  { key: 'studentAndPeriodDetails', title: '1. Student & Month Details' },
+  { key: 'overallGrowthReflection', title: '2. Overall Summary' },
+  { key: 'monthlyEssayEvaluation', title: '3. Monthly Essay Review' },
   { key: 'personalizedRecommendations', title: '4. Essay Suggestions' },
-  { key: 'academicDevelopment', title: '5. Academic Development' },
-  { key: 'intellectualAndThinkingDevelopment', title: '6. Intellectual & Thinking Development' },
-  { key: 'coCurricularAndSocialDevelopment', title: '7. Co-curricular & Social Development' },
-  { key: 'readingAndKnowledgeDevelopment', title: '8. Reading & Knowledge Development' },
-  { key: 'personalHabitsAndSelfDiscipline', title: '9. Personal Habits & Self-discipline' },
-  { key: 'comparisonWithPreviousMte', title: '10. Comparison With Previous MTE' },
-  { key: 'strengthsIdentified', title: '11. Strengths Identified' },
-  { key: 'areasWhereYouCanImprove', title: '12. Areas Where You Can Improve' },
-  { key: 'uncompletedPreviousGoals', title: '13. Uncompleted Previous Goals' },
-  { key: 'nextMonthsGrowthMission', title: "14. Next Month's Growth Mission" },
-  { key: 'finalMessageFromAiMentor', title: '15. Final Message From Your Mentor' },
+  { key: 'academicDevelopment', title: '5. Academic Progress' },
+  { key: 'intellectualAndThinkingDevelopment', title: '6. Thinking & Learning' },
+  { key: 'coCurricularAndSocialDevelopment', title: '7. Activities & Teamwork' },
+  { key: 'readingAndKnowledgeDevelopment', title: '8. Reading & Videos' },
+  { key: 'personalHabitsAndSelfDiscipline', title: '9. Daily Habits' },
+  { key: 'comparisonWithPreviousMte', title: '10. Progress Compared to Last Month' },
+  { key: 'strengthsIdentified', title: '11. Strengths' },
+  { key: 'areasWhereYouCanImprove', title: '12. Areas to Improve' },
+  { key: 'uncompletedPreviousGoals', title: '13. Pending Goals' },
+  { key: 'nextMonthsGrowthMission', title: '14. Next Month Focus' },
+  { key: 'finalMessageFromAiMentor', title: '15. Closing Note' },
 ];
 
 export const ReportViewModal: React.FC<ReportViewModalProps> = ({
@@ -66,9 +66,7 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
   const [selectedAiId, setSelectedAiId] = useState(sortedAi[0]?.id || '');
   const [selectedMentorId, setSelectedMentorId] = useState(sortedMentor[0]?.id || '');
   const [activeTab, setActiveTab] = useState<'ai' | 'mentor' | 'mte' | 'qa'>('ai');
-  const [regenReason, setRegenReason] = useState('');
   const [regenerating, setRegenerating] = useState(false);
-  const [regenError, setRegenError] = useState('');
 
   const [msgText, setMsgText] = useState('');
   const [msgError, setMsgError] = useState('');
@@ -166,7 +164,7 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              Full Report &amp; Growth ({sortedAi.length})
+              Growth Report
             </button>
             <button
               type="button"
@@ -188,7 +186,7 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              Submitted MTE (11 Sections)
+              Your Answers
             </button>
             <button
               type="button"
@@ -200,7 +198,7 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
               }`}
             >
               <MessageSquare className="w-3.5 h-3.5" />
-              Mentor Q&amp;A ({messages.length})
+              Questions &amp; Replies ({messages.length})
             </button>
           </div>
 
@@ -247,7 +245,7 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
               Guruji Education Foundation — Monthly Thinking Exercise Report
             </h1>
             <p className="text-sm text-slate-600 mt-1">
-              Scholar: {submission.studentName} · Period: {submission.monthLabel} ({submission.academicYear}) · Submission ID: {submission.id}
+              Student: {submission.studentName} · Period: {submission.monthLabel} ({submission.academicYear})
             </p>
           </div>
 
@@ -256,29 +254,20 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
               {!currentAi ? (
                 <div className="py-12 text-center space-y-4">
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                    No Holistic Growth Report has been generated for this submission yet.
+                    Preparing your Holistic Growth Report for {submission.monthLabel}.
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Status: {formatSubmissionStatus(submission.status)}{' '}
-                    {submission.aiJobError ? `· ${submission.aiJobError}` : ''}
+                    Status: {submission.status === 'ai_failed' ? 'Analyzing Holistic Growth' : formatSubmissionStatus(submission.status)}
                   </p>
-                  {regenError && (
-                    <div className="max-w-md mx-auto p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-lg text-xs text-red-700 dark:text-red-300">
-                      {regenError}
-                    </div>
-                  )}
                   {canRegenerateAi && onRegenerateAi && (
                     <div>
                       <button
                         type="button"
                         disabled={regenerating}
                         onClick={async () => {
-                          setRegenError('');
                           setRegenerating(true);
                           try {
                             await onRegenerateAi('Generate holistic NLP growth report');
-                          } catch (err) {
-                            setRegenError(err instanceof Error ? err.message : 'Generation failed');
                           } finally {
                             setRegenerating(false);
                           }
@@ -286,7 +275,7 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                         className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] disabled:opacity-60 rounded-lg cursor-pointer"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 ${regenerating ? 'animate-spin' : ''}`} />
-                        {regenerating ? 'Analyzing MTE & Essay...' : 'Generate Growth Report Now'}
+                        {regenerating ? 'Preparing Report...' : 'Generate Report Now'}
                       </button>
                     </div>
                   )}
@@ -295,46 +284,27 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
                     <div className="text-xs text-slate-500 dark:text-slate-400">
-                      Growth Report · Version {currentAi.version}
+                      Growth Report · {submission.monthLabel}
                     </div>
                     {canRegenerateAi && onRegenerateAi && (
-                      <div className="no-print flex flex-wrap items-center gap-2">
-                        <input
-                          type="text"
-                          value={regenReason}
-                          onChange={(e) => setRegenReason(e.target.value)}
-                          placeholder="Optional regeneration focus..."
-                          className="px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
-                        />
-                        <button
-                          type="button"
-                          disabled={regenerating}
-                          onClick={async () => {
-                            setRegenError('');
-                            setRegenerating(true);
-                            try {
-                              await onRegenerateAi(regenReason || 'Requested updated detailed evaluation');
-                              setRegenReason('');
-                            } catch (err) {
-                              setRegenError(err instanceof Error ? err.message : 'Regeneration failed');
-                            } finally {
-                              setRegenerating(false);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#0F5C4D] hover:bg-[#0B463A] disabled:opacity-60 rounded-lg cursor-pointer"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${regenerating ? 'animate-spin' : ''}`} />
-                          {regenerating ? 'Regenerating...' : 'Regenerate New Version'}
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        disabled={regenerating}
+                        onClick={async () => {
+                          setRegenerating(true);
+                          try {
+                            await onRegenerateAi('Updated evaluation');
+                          } finally {
+                            setRegenerating(false);
+                          }
+                        }}
+                        className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0F5C4D] dark:text-teal-400 border border-[#0F5C4D]/30 rounded-lg hover:bg-teal-50 dark:hover:bg-teal-950/30 disabled:opacity-60 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${regenerating ? 'animate-spin' : ''}`} />
+                        {regenerating ? 'Updating...' : 'Refresh Report'}
+                      </button>
                     )}
                   </div>
-
-                  {regenError && (
-                    <div className="p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-lg text-xs text-red-700 dark:text-red-300">
-                      {regenError}
-                    </div>
-                  )}
 
                   {/* Essay-Only Evaluation & Suggestion */}
                   <section className="p-6 md:p-8 bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl space-y-6">
@@ -438,18 +408,18 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                               {cat.category}
                             </h4>
                             <span className="font-mono text-xs font-semibold tabular-nums text-[#0F5C4D] dark:text-teal-400">
-                              {cat.scoreOutOf10}/10 · {cat.verdict}
+                              {cat.scoreOutOf10}/10 · {cat.verdict === 'Insufficient historical evidence' ? 'First Month' : cat.verdict}
                             </span>
                           </div>
                           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                             {cat.summary}
                           </p>
                           <p className="text-xs text-slate-500 dark:text-slate-400">
-                            <strong className="text-slate-700 dark:text-slate-200">Current Evidence:</strong>{' '}
+                            <strong className="text-slate-700 dark:text-slate-200">From your MTE:</strong>{' '}
                             {cat.evidenceFromCurrentMte}
                           </p>
                           <p className="text-xs text-slate-500 dark:text-slate-400">
-                            <strong className="text-slate-700 dark:text-slate-200">Historical Context:</strong>{' '}
+                            <strong className="text-slate-700 dark:text-slate-200">Trend:</strong>{' '}
                             {cat.historicalComparisonNote}
                           </p>
                         </div>
@@ -484,10 +454,10 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Full 15-Section Connected Narrative Report */}
+                  {/* Full Narrative Report */}
                   <div className="space-y-6 pt-4 border-t border-slate-200 dark:border-slate-800">
                     <h3 className="font-display text-xl font-semibold text-slate-900 dark:text-slate-100">
-                      Full 15-Section Report
+                      Section-by-Section Summary
                     </h3>
                     <div className="space-y-6">
                       {NARRATIVE_SECTION_LABELS.map((sec) => {

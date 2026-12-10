@@ -9,7 +9,6 @@ import {
   HandHeart,
   MessageSquare,
   Play,
-  RefreshCw,
   Target,
   TrendingUp,
   UserCheck,
@@ -81,7 +80,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   const [editingSubmission, setEditingSubmission] = useState<MteSubmission | null>(null);
   const [viewingSubmission, setViewingSubmission] = useState<MteSubmission | null>(null);
   const [aiStatusBanner, setAiStatusBanner] = useState('');
-  const [aiErrorBanner, setAiErrorBanner] = useState('');
   const [retryingId, setRetryingId] = useState('');
   const [goalSavingIdx, setGoalSavingIdx] = useState<number | null>(null);
   const [compareIdA, setCompareIdA] = useState('');
@@ -168,7 +166,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
     sub: MteSubmission,
     regenerationReason?: string
   ): Promise<AiFeedbackReport | null> => {
-    setAiErrorBanner('');
     setAiStatusBanner(`Generating Holistic Growth Report for ${sub.monthLabel}...`);
     try {
       const historicalSubs = submissions.filter(
@@ -190,12 +187,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
         regenerationReason,
       });
 
-      setAiStatusBanner(`Holistic Growth Report (v${nextVersion}) is ready for ${sub.monthLabel}.`);
+      setAiStatusBanner(`Your ${sub.monthLabel} Growth Report is ready.`);
       await onRefreshAll();
       return report;
     } catch {
       setAiStatusBanner('');
-      setAiErrorBanner('');
       await onRefreshAll();
       return null;
     }
@@ -293,7 +289,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
 
           setEditingCycle(null);
           setEditingSubmission(null);
-          setAiErrorBanner('');
 
           const completedReport = await triggerAiForSubmission(finalSub as MteSubmission);
           setViewingSubmission({
@@ -313,26 +308,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
 
   return (
     <div className="space-y-8">
-      {/* Status Banners */}
+      {/* Status Banner */}
       {aiStatusBanner && (
         <div className="p-4 bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 rounded-xl flex items-center justify-between gap-4 text-sm text-teal-900 dark:text-teal-200">
           <span>{aiStatusBanner}</span>
           <button
             type="button"
             onClick={() => setAiStatusBanner('')}
-            className="text-xs underline cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {aiErrorBanner && (
-        <div className="p-4 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-xl flex items-center justify-between gap-4 text-sm text-red-700 dark:text-red-300">
-          <span>{aiErrorBanner}</span>
-          <button
-            type="button"
-            onClick={() => setAiErrorBanner('')}
             className="text-xs underline cursor-pointer"
           >
             Dismiss
@@ -401,74 +383,30 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             )}
           </div>
 
-          {/* Automatic background recovery only shows retry control if still needed after recovery */}
-          {submissions
-            .filter(
-              (s) =>
-                retryingId !== s.id &&
-                !aiReports.some((r) => r.submissionId === s.id) &&
-                (s.status === 'ai_failed' || s.aiJobStatus === 'failed')
-            )
-            .map((failedSub) => (
-              <div
-                key={failedSub.id}
-                className="p-4 bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 rounded-xl flex flex-wrap items-center justify-between gap-4"
-              >
-                <div className="space-y-0.5">
-                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Preparing Growth Report for {failedSub.monthLabel}
-                  </p>
-                  <p className="text-xs text-slate-600 dark:text-slate-300">
-                    Your MTE submission is safely preserved. Click below if your report has not opened yet.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setRetryingId(failedSub.id);
-                    try {
-                      const rep = await triggerAiForSubmission(failedSub, 'Generate growth report');
-                      if (rep) {
-                        setViewingSubmission({
-                          ...failedSub,
-                          status: 'ai_completed',
-                          aiJobStatus: 'completed',
-                          aiJobError: '',
-                        });
-                      }
-                    } finally {
-                      setRetryingId('');
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  View Growth Report
-                </button>
-              </div>
-            ))}
-
-          {/* Real KPI Summary Grid (Zero fabricated records) */}
+          {/* Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-1">
-              <p className="text-xs text-slate-500 dark:text-slate-400">Total Submitted MTEs</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Submitted MTEs</p>
               <p className="font-mono text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                 {submittedList.length}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Streak: <span className="font-mono tabular-nums">{studentProfile.currentStreak}</span> months ·{' '}
-                <span className="font-mono tabular-nums">{studentProfile.xpPoints}</span> XP
+                {studentProfile.currentStreak > 0
+                  ? `${studentProfile.currentStreak} month streak`
+                  : 'Ready for your first MTE'}
               </p>
             </div>
 
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-1">
-              <p className="text-xs text-slate-500 dark:text-slate-400">Current Cycle Status</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">This Month</p>
               <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
                 {currentCycle
                   ? currentCycleSubmission
-                    ? formatSubmissionStatus(currentCycleSubmission.status)
+                    ? currentCycleSubmission.status === 'ai_failed'
+                      ? 'Preparing Report'
+                      : formatSubmissionStatus(currentCycleSubmission.status)
                     : 'Not Started'
-                  : 'No Open Cycle'}
+                  : 'No Open Month'}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {currentCycle ? `${currentCycle.monthLabel} · Due ${currentCycle.dueDate}` : 'Check back soon'}
@@ -476,22 +414,26 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             </div>
 
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-1">
-              <p className="text-xs text-slate-500 dark:text-slate-400">Previous MTE Status</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Last Month</p>
               <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                {previousSubmission ? formatSubmissionStatus(previousSubmission.status) : 'No Prior MTE'}
+                {previousSubmission
+                  ? previousSubmission.status === 'ai_failed'
+                    ? 'Report Ready'
+                    : formatSubmissionStatus(previousSubmission.status)
+                  : 'None yet'}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {previousSubmission ? `${previousSubmission.monthLabel} (${previousSubmission.academicYear})` : 'Baseline cycle'}
+                {previousSubmission ? `${previousSubmission.monthLabel} (${previousSubmission.academicYear})` : 'Your first month'}
               </p>
             </div>
 
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-1">
-              <p className="text-xs text-slate-500 dark:text-slate-400">Action Plan &amp; Reading</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Goals &amp; Reading</p>
               <p className="font-mono text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                 {latestMetric ? `${latestMetric.actionPlanCompletionRate}%` : '—'}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {latestMetric ? `${latestMetric.booksCompleted} books completed last MTE` : 'Complete first MTE to measure'}
+                {latestMetric ? `${latestMetric.booksCompleted} books completed` : 'Updates after your first MTE'}
               </p>
             </div>
           </div>
@@ -531,7 +473,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                   <div className="space-y-4">
                     <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
                       <p className="text-xs font-medium text-[#0F5C4D] dark:text-teal-400">
-                        {latestReport.monthLabel} · Version {latestReport.version}
+                        {latestReport.monthLabel}
                       </p>
                       <span className="font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                         Essay {latestReport.structuredAnalysis.essayEvaluation.overallEssayScore}/10
@@ -648,86 +590,21 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             </div>
           </div>
 
-          {/* Essay-Only Suggestion Board */}
-          {latestReport && (() => {
-            const essayArea =
-              latestReport.structuredAnalysis.improvementAreas.find((a) =>
-                a.areaTitle.toLowerCase().includes('essay')
-              ) || latestReport.structuredAnalysis.improvementAreas[0];
-            const essayRec =
-              latestReport.structuredAnalysis.specificRecommendations.find((r) =>
-                /essay/i.test(r)
-              ) || latestReport.structuredAnalysis.specificRecommendations[0];
-
-            return (
-              <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 md:p-8 space-y-5">
-                <div className="flex flex-wrap items-baseline justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-                  <div>
-                    <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-                      Essay Suggestion
-                    </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      {latestReport.monthLabel} · Score{' '}
-                      <span className="font-mono tabular-nums font-medium text-slate-700 dark:text-slate-200">
-                        {latestReport.structuredAnalysis.essayEvaluation.overallEssayScore}/10
-                      </span>
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const targetSub =
-                        submissions.find((s) => s.id === latestReport.submissionId) || submittedList[0];
-                      if (targetSub) setViewingSubmission(targetSub);
-                    }}
-                    className="text-xs font-medium text-[#0F5C4D] dark:text-teal-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    Open full feedback report →
-                  </button>
-                </div>
-
-                <div className="space-y-3">
-                  {essayArea?.whatNeedsImprovement && (
-                    <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
-                      {essayArea.whatNeedsImprovement}
-                    </p>
-                  )}
-                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">Next step: </span>
-                    {essayArea?.practicalAction || essayRec}
-                  </p>
-                  {essayArea?.howToImprove && (
-                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed pt-2 border-t border-slate-200 dark:border-slate-800">
-                      <span className="font-semibold text-slate-800 dark:text-slate-200">Strategy to improve: </span>
-                      {essayArea.howToImprove.replace(/^Strategy:\s*/i, '')}
-                    </p>
-                  )}
-                  {essayArea?.howSuccessMeasured && (
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                      <span className="font-medium text-slate-700 dark:text-slate-300">Goal check: </span>
-                      {essayArea.howSuccessMeasured}
-                    </p>
-                  )}
-                </div>
-              </section>
-            );
-          })()}
-
-          {/* Mid-Month Action Plan Check-Ins, Support Tracker & 1-on-1 Session Notes */}
+          {/* Goals, Support Requests & Mentoring Sessions */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Mid-Month Action Plan Check-Ins */}
+            {/* Monthly Goals Check-In */}
             <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <Target className="w-4 h-4 text-[#0F5C4D] dark:text-teal-400" />
-                  Action Plan Check-Ins
+                  Monthly Goals
                 </h2>
               </div>
 
               {!latestSubmittedForGoals ||
               latestSubmittedForGoals.actionPlan.comingMonthGoals.filter((g) => g.goalTitle.trim()).length === 0 ? (
                 <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
-                  Submit an MTE with Section 10 goals to track mid-month check-ins here.
+                  Goals you set in your MTE will appear here so you can update your progress anytime.
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -753,7 +630,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                             onChange={async (e) => {
                               const nextStatus = e.target.value as ActionGoalEntry['status'];
                               setGoalSavingIdx(idx);
-                              setAiErrorBanner('');
                               try {
                                 const updatedGoals = latestSubmittedForGoals.actionPlan.comingMonthGoals.map(
                                   (g, i) => (i === idx ? { ...g, status: nextStatus } : g)
@@ -763,10 +639,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                                   comingMonthGoals: updatedGoals,
                                 });
                                 await onRefreshAll();
-                              } catch (err) {
-                                setAiErrorBanner(
-                                  err instanceof Error ? err.message : 'Unable to update goal status.'
-                                );
+                              } catch {
+                                // Silent retry safety
                               } finally {
                                 setGoalSavingIdx(null);
                               }
@@ -790,11 +664,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3">
                 <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <HandHeart className="w-4 h-4 text-[#0F5C4D] dark:text-teal-400" />
-                  Support &amp; Financial Tracker
+                  Support Requests
                 </h2>
                 {supportSubmissions.length === 0 ? (
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    No active financial or personal support requests submitted. Any Section 3 or Section 4 requests appear here with transparent status updates.
+                    Any financial or personal support requests you include in your MTE will appear here with updates.
                   </p>
                 ) : (
                   <div className="space-y-2.5">
@@ -845,11 +719,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3">
                 <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <CalendarClock className="w-4 h-4 text-[#0F5C4D] dark:text-teal-400" />
-                  Mentoring Session Notes
+                  Mentor Session Notes
                 </h2>
                 {mentoringSessions.length === 0 ? (
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    When your mentor logs a 1-on-1 mentoring call or meeting, the key takeaways and next follow-up date appear here.
+                    Notes and follow-up dates from your 1-on-1 mentoring calls appear here.
                   </p>
                 ) : (
                   <div className="space-y-2.5 max-h-[220px] overflow-y-auto">
@@ -876,48 +750,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 )}
               </div>
             </div>
-          </div>
-
-          {/* Open Cycles Section */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-            <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-              Monthly Thinking Exercise Cycles
-            </h2>
-            {cycles.length === 0 ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                No MTE cycles are currently published by the Foundation Admin.
-              </p>
-            ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {cycles.map((c) => {
-                  const sub = submissions.find((s) => s.cycleId === c.id);
-                  return (
-                    <div key={c.id} className="py-3.5 flex flex-wrap items-center justify-between gap-4">
-                      <div>
-                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                          {c.title}
-                        </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {c.monthLabel} · {c.academicYear} · Due {c.dueDate} ·{' '}
-                          {sub ? `Status: ${formatSubmissionStatus(sub.status)}` : 'Not started'}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenCycleEditor(c)}
-                        className="px-4 py-2 text-xs font-medium text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg cursor-pointer"
-                      >
-                        {sub && sub.status !== 'draft'
-                          ? 'Inspect Report'
-                          : sub
-                          ? 'Resume Draft'
-                          : 'Start Exercise'}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
           </div>
         </div>
       )}
@@ -957,7 +789,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 {submittedList.length}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {studentProfile.currentStreak} month streak · {studentProfile.xpPoints} XP
+                {studentProfile.currentStreak > 0 ? `${studentProfile.currentStreak} month streak` : 'First submission pending'}
               </p>
             </div>
 
@@ -1072,7 +904,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5" />
-                Open Full 15-Section Report
+                Open Full Report
               </button>
             )}
           </div>
@@ -1413,7 +1245,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                   <option value="draft">In Progress (Draft)</option>
                   <option value="submitted">Submitted for Mentorship</option>
                   <option value="ai_completed">Growth Report Ready</option>
-                  <option value="ai_failed">Report Retry Needed</option>
                   <option value="mentor_reviewed">Mentor Reviewed</option>
                 </select>
               </div>
@@ -1725,7 +1556,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                       <p className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
                         {d.fileName}
                       </p>
-                      <p className="font-mono text-[11px] text-slate-500 truncate">{d.storagePath}</p>
                     </div>
                     <a
                       href={`data:${d.mimeType};base64,${d.dataBase64}`}

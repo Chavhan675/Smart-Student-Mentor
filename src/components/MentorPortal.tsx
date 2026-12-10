@@ -497,7 +497,9 @@ export const MentorPortal: React.FC<MentorPortalProps> = ({
                       </p>
                     </div>
                     <div className="font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300">
-                      {activeStudent.xpPoints} XP · {activeStudent.currentStreak} mo streak
+                      {activeStudent.currentStreak > 0
+                        ? `${activeStudent.currentStreak} month streak`
+                        : 'Active student'}
                     </div>
                   </div>
 
@@ -511,7 +513,7 @@ export const MentorPortal: React.FC<MentorPortalProps> = ({
                 {/* Student MTE History Table */}
                 <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
                   <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-                    Monthly Thinking Exercise Submissions
+                    Submitted MTEs
                   </h3>
                   {studentSubmissions.length === 0 ? (
                     <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -533,8 +535,8 @@ export const MentorPortal: React.FC<MentorPortalProps> = ({
                                 {sub.monthLabel} ({sub.academicYear})
                               </p>
                               <p className="text-xs text-slate-500 dark:text-slate-400">
-                                Essay: {sub.essay.topic} · Status: {formatSubmissionStatus(sub.status)} ·{' '}
-                                {mfb ? `Feedback v${mfb.version} (${mfb.reviewStatus})` : 'No mentor review yet'}
+                                Essay: {sub.essay.topic} · {formatSubmissionStatus(sub.status)} ·{' '}
+                                {mfb ? `Feedback shared (${mfb.reviewStatus})` : 'Needs mentor feedback'}
                               </p>
                             </div>
                             <div className="flex items-center gap-2.5">
@@ -544,7 +546,7 @@ export const MentorPortal: React.FC<MentorPortalProps> = ({
                                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                               >
                                 <FileText className="w-3.5 h-3.5" />
-                                Read MTE &amp; Growth Report
+                                View Report
                               </button>
                               <button
                                 type="button"
@@ -552,7 +554,7 @@ export const MentorPortal: React.FC<MentorPortalProps> = ({
                                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg cursor-pointer"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
-                                Write Mentor Evaluation
+                                Write Feedback
                               </button>
                             </div>
                           </div>
