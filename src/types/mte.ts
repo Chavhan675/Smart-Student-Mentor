@@ -170,6 +170,7 @@ export interface Section8SocialLearning {
 }
 
 export interface Section9Essay {
+  essayId?: string;
   topic: string;
   booksReferenced: string;
   content: string;
@@ -283,6 +284,15 @@ export interface ImprovementAreaDetail {
 }
 
 export interface EssayEvaluationDetail {
+  essayId?: string;
+  previousEssayId?: string | null;
+  previousEssayTopic?: string | null;
+  previousEssayMonthLabel?: string | null;
+  previousEssayScore?: number | null;
+  previousEssayWordCount?: number | null;
+  scoreDeltaFromPrevious?: number | null;
+  comparisonSummary?: string;
+  understoodMteMessage?: string;
   topicRelevance: number;
   clarity: number;
   logicalStructure: number;

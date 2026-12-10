@@ -1,10 +1,10 @@
 import type {
   CategoryAssessment,
   ComparisonVerdict,
-  ImprovementAreaDetail,
   NarrativeReportSections,
   StructuredAiAnalysis,
 } from '../src/types/mte.ts';
+import { cycleSortTimestamp, generateUniqueEssayId } from '../src/lib/mte-utils.ts';
 import {
   analyzeEssayWithNlp,
   analyzeHumanContextNlp,
@@ -13,6 +13,7 @@ import {
   humanJoin,
   pluralize,
   snippetText as snippet,
+  understandFullMteMessage,
 } from './nlp-engine.ts';
 
 export interface FoundationAiInput {
@@ -183,6 +184,16 @@ export function generateBuiltInMteReport(input: FoundationAiInput): {
   const essayTopic = asStr(sec9.topic, 'Monthly Essay');
   const booksReferenced = asStr(sec9.booksReferenced);
   const essayContent = asStr(sec9.content);
+  const currentSubmissionId = asStr(sub.id);
+  const currentStudentId = asStr(sub.studentId);
+  const currentMonth = asNum(sub.month, 1);
+  const currentEssayId = generateUniqueEssayId({
+    submissionId: currentSubmissionId,
+    studentId: currentStudentId,
+    academicYear,
+    month: currentMonth,
+    existingEssayId: asStr(sec9.essayId),
+  });
 
   const sec10 = asObj(sub.actionPlan);
   const prevGoals = asArr<GoalReviewItem>(sec10.previousMonthGoalsReview).filter((g) =>
@@ -313,9 +324,30 @@ export function generateBuiltInMteReport(input: FoundationAiInput): {
       (essayAnalysis.hasBookReferenceInEssay ? 1.2 : 0.3)
   );
 
-  // Historical baseline comparison (honest when no history exists)
-  const hasHistory = historicalSubmissions.length > 0;
-  const prevSub = hasHistory ? asObj(historicalSubmissions[0]) : null;
+  // Sort historical submissions chronologically (most recent prior submission first) and compare essays by Unique Essay ID
+  const sortedHistory = [...historicalSubmissions]
+    .map((h) => asObj(h))
+    .filter((h) => {
+      const hid = asStr(h.id);
+      const hMonthLabel = asStr(h.monthLabel);
+      if (currentSubmissionId && hid && hid === currentSubmissionId && (!hMonthLabel || hMonthLabel === monthLabel)) {
+        return false;
+      }
+      const hStatus = asStr(h.status);
+      // Note: ignore draft unless explicitly passed without status
+      if (hStatus === 'draft' && hMonthLabel === monthLabel) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      const bTs = cycleSortTimestamp(asStr(b.academicYear, academicYear), asNum(b.month, 1));
+      const aTs = cycleSortTimestamp(asStr(a.academicYear, academicYear), asNum(a.month, 1));
+      return bTs - aTs;
+    });
+
+  const hasHistory = sortedHistory.length > 0;
+  const prevSub =
+    sortedHistory.find((h) => asStr(asObj(h.essay).content).length > 0) ||
+    (hasHistory ? sortedHistory[0] : null);
   const prevReport = previousReports.length > 0 ? asObj(previousReports[0]) : null;
   const prevStructured = prevReport ? asObj(prevReport.structuredAnalysis) : null;
 
@@ -326,7 +358,94 @@ export function generateBuiltInMteReport(input: FoundationAiInput): {
     return typeof val === 'number' ? val : null;
   };
 
-  const prevEssayWordCount = prevSub ? asNum(asObj(prevSub.essay).wordCount, 0) : 0;
+  const prevSec9 = prevSub ? asObj(prevSub.essay) : null;
+  const prevEssayTopic = prevSec9 ? asStr(prevSec9.topic, 'Previous Essay') : null;
+  const prevEssayContent = prevSec9 ? asStr(prevSec9.content) : '';
+  const prevEssayMonthLabel = prevSub ? asStr(prevSub.monthLabel, 'Previous Month') : null;
+  const previousEssayId = prevSub
+    ? generateUniqueEssayId({
+        submissionId: asStr(prevSub.id),
+        studentId: asStr(prevSub.studentId, currentStudentId),
+        academicYear: asStr(prevSub.academicYear, academicYear),
+        month: asNum(prevSub.month, Math.max(1, currentMonth - 1)),
+        existingEssayId: asStr(prevSec9?.essayId),
+      })
+    : null;
+
+  const prevEssayNlp = prevSub
+    ? analyzeEssayWithNlp({
+        topic: prevEssayTopic || 'Previous Essay',
+        booksReferenced: asStr(prevSec9?.booksReferenced),
+        content: prevEssayContent,
+        readingTitles: [],
+        deepMode: false,
+      })
+    : null;
+
+  const storedPrevEssayScore = prevStructured
+    ? asNum(asObj(prevStructured.essayEvaluation).overallEssayScore, 0) || null
+    : null;
+  const prevEssayScore = prevSub
+    ? storedPrevEssayScore ?? (prevEssayContent ? prevEssayNlp?.scores.overallEssayScore ?? null : null)
+    : null;
+  const prevEssayWordCount = prevSub
+    ? asNum(prevSec9?.wordCount, prevEssayNlp?.wordCount || 0)
+    : 0;
+  const scoreDeltaFromPrevious =
+    prevEssayScore !== null
+      ? Number((essayAnalysis.scores.overallEssayScore - prevEssayScore).toFixed(1))
+      : null;
+
+  const understoodMteMessage = understandFullMteMessage({
+    studentFirstName: firstName,
+    monthLabel,
+    essayTopic,
+    essayContent,
+    booksReferenced,
+    subjects,
+    projectTitle,
+    projectProgress,
+    difficultiesText: [socialDiff, academicDiff, supportReq].filter(Boolean).join(' '),
+    habitReflection,
+    comingGoalTitle: comingGoals[0]?.goalTitle,
+  });
+
+  const essayComparisonHighlights: string[] = [];
+  if (prevSub && previousEssayId) {
+    if (prevEssayNlp) {
+      if (essayAnalysis.scores.clarity - prevEssayNlp.scores.clarity >= 0.4) {
+        essayComparisonHighlights.push('clearer writing');
+      }
+      if (essayAnalysis.scores.logicalStructure - prevEssayNlp.scores.logicalStructure >= 0.4) {
+        essayComparisonHighlights.push('better paragraph structure');
+      }
+      if (essayAnalysis.scores.depthOfThought - prevEssayNlp.scores.depthOfThought >= 0.4) {
+        essayComparisonHighlights.push('deeper personal reflection');
+      }
+      if (essayAnalysis.hasBookReferenceInEssay && !prevEssayNlp.hasBookReferenceInEssay) {
+        essayComparisonHighlights.push('new book/video connection inside the essay');
+      }
+    }
+    if (essayAnalysis.wordCount > prevEssayWordCount + 20) {
+      essayComparisonHighlights.push(`more detail (${prevEssayWordCount} to ${essayAnalysis.wordCount} words)`);
+    }
+  }
+
+  const comparisonSummary =
+    prevSub && previousEssayId
+      ? `Current Essay (${currentEssayId}, ${monthLabel}) scored ${essayAnalysis.scores.overallEssayScore}/10 vs Previous Essay (${previousEssayId}, ${prevEssayMonthLabel}) at ${prevEssayScore ?? '—'}/10${
+          scoreDeltaFromPrevious !== null
+            ? ` (${scoreDeltaFromPrevious > 0 ? `+${scoreDeltaFromPrevious}` : scoreDeltaFromPrevious})`
+            : ''
+        }. ${
+          essayComparisonHighlights.length > 0
+            ? `Improvements noticed: ${humanJoin(essayComparisonHighlights)}.`
+            : scoreDeltaFromPrevious !== null && scoreDeltaFromPrevious < 0
+            ? 'Your previous essay had slightly fuller detail—expand your example and ending next time.'
+            : 'You maintained steady essay quality from your previous submission.'
+        }`
+      : `First essay recorded (${currentEssayId}) on "${essayTopic}" (${essayAnalysis.wordCount} words, ${essayAnalysis.scores.overallEssayScore}/10). Your next MTE essay will be compared against this Essay ID automatically.`;
+
   const prevReadingCompleted = prevSub
     ? [
         ...asArr<ReadingItem>(asObj(prevSub.readingRecords).ladderItems),
@@ -536,38 +655,9 @@ export function generateBuiltInMteReport(input: FoundationAiInput): {
       ? ` Across your writing, you kept returning to ${humanJoin(humanContext.themes.slice(0, 3))}.`
       : '';
 
-  const overallSummary = `${firstName} (${studentProfile.courseOrGrade}, ${studentProfile.institution}) shared a sincere ${monthLabel} Monthly Thinking Exercise averaging ${avgSubjectSelf.toFixed(
-    1
-  )}/10 across ${pluralize(
-    subjects.length,
-    'subject'
-  )}, moving "${projectTitle}" forward, exploring ${pluralize(
-    allReading.length,
-    'book or video'
-  )}, and writing a ${pluralize(
-    essayAnalysis.wordCount,
-    'word'
-  )} personal essay on "${essayTopic}" (${essayAnalysis.scores.overallEssayScore}/10).${themeSummaryText} ${
-    hasHistory
-      ? `Looking across ${pluralize(
-          historicalSubmissions.length,
-          'earlier submission'
-        )}, we can see real month-over-month patterns rather than isolated numbers.`
-      : 'Because this is your baseline month on record, it sets an honest starting point to celebrate future growth.'
-  }`;
+  const overallSummary = `${understoodMteMessage} ${comparisonSummary}`;
 
-  const empathyNote =
-    humanContext.humanCareAreas.length > 0
-      ? ` I also noticed you are balancing real-life pressures around ${humanJoin(
-          humanContext.humanCareAreas.slice(0, 2)
-        )}—thank you for trusting your mentor with honesty rather than pretending everything is effortless.`
-      : humanContext.hasStressSignals
-      ? ' Even during demanding weeks, being honest about what felt hard is real courage—take progress one steady weekly step at a time.'
-      : humanContext.hasBreakthroughSignals
-      ? ' The quiet confidence and breakthroughs in your notes this month are genuinely encouraging.'
-      : ' Keep showing up for small weekly promises—steady consistency quietly builds remarkable confidence.';
-
-  const finalEncouragingMessage = `Dear ${firstName}, reading every section of your ${monthLabel} reflection makes one thing clear: you care deeply about growing not just for exams, but as a thoughtful, grounded person.${empathyNote} Your Guruji Education Foundation mentor is right beside you for next month's journey.`;
+  const finalEncouragingMessage = `${firstName}, thank you for sharing honestly in your ${monthLabel} MTE. Focus on one small weekly step toward your next goal.`;
 
   const structuredAnalysis: StructuredAiAnalysis = {
     academicDevelopment: academicAssessment,
@@ -575,7 +665,18 @@ export function generateBuiltInMteReport(input: FoundationAiInput): {
     communicationAndSocial: communicationAssessment,
     personalDevelopment: personalAssessment,
     readingAndKnowledge: readingAssessment,
-    essayEvaluation: essayAnalysis.scores,
+    essayEvaluation: {
+      ...essayAnalysis.scores,
+      essayId: currentEssayId,
+      previousEssayId,
+      previousEssayTopic: prevEssayTopic,
+      previousEssayMonthLabel: prevEssayMonthLabel,
+      previousEssayScore: prevEssayScore,
+      previousEssayWordCount: prevSub ? prevEssayWordCount : null,
+      scoreDeltaFromPrevious,
+      comparisonSummary,
+      understoodMteMessage,
+    },
     overallSummary,
     strengths,
     improvementAreas,
@@ -585,27 +686,15 @@ export function generateBuiltInMteReport(input: FoundationAiInput): {
     finalEncouragingMessage,
   };
 
-  // Build full 15-section Narrative Report in warm, deeply human mentor prose
+  // Build concise, clear Narrative Report grounded in understood student intent & essay comparison
   const narrativeReport: NarrativeReportSections = {
-    studentAndPeriodDetails: `Prepared for ${studentName} (${studentProfile.courseOrGrade}, ${studentProfile.institution}) · Academic Year ${academicYear} · ${monthLabel} Cycle. Written with deep human-language reading across all 11 sections and your full essay.`,
+    studentAndPeriodDetails: `${studentName} · ${studentProfile.institution} · ${monthLabel} (${academicYear}) · Essay ID: ${currentEssayId}${
+      previousEssayId ? ` (Compared with ${previousEssayId})` : ''
+    }`,
 
-    overallGrowthReflection: `Dear ${firstName}, thank you for putting genuine heart and thought into your ${monthLabel} Monthly Thinking Exercise. Looking across your ${pluralize(
-      subjects.length,
-      'subject'
-    )} (averaging ${avgSubjectSelf.toFixed(
-      1
-    )}/10), your hands-on work on "${projectTitle}", your reading in Section 6, and especially your ${pluralize(
-      essayAnalysis.wordCount,
-      'word'
-    )} essay on "${essayTopic}", you come across as a learner trying hard to connect study with real character.${themeSummaryText}${
-      humanContext.humanCareAreas.length > 0
-        ? ` We also hear the real human weight behind what you shared around ${humanJoin(
-            humanContext.humanCareAreas.slice(0, 2)
-          )}.`
-        : ''
-    } ${
+    overallGrowthReflection: `${understoodMteMessage}${
       hasFinancialReq || hasDifficulties
-        ? 'Please remember: anything you shared in Sections 3 & 4 about finances or personal difficulties has zero scoring impact and is treated strictly with dignity and care by your mentor and the foundation.'
+        ? ' Note: Financial and difficulty details shared in Sections 3 & 4 have zero scoring impact and are kept strictly private.'
         : ''
     }`,
 
@@ -706,26 +795,11 @@ export function generateBuiltInMteReport(input: FoundationAiInput): {
         : 'Be gentle with yourself—even moving toward 4 active days a week and a steady 7–8 hour sleep window will lift your daytime energy noticeably.'
     }`,
 
-    monthlyEssayEvaluation: `${essayAnalysis.scores.detailedEvaluation} Across our 7 writing dimensions, your essay on "${essayTopic}" scored ${essayAnalysis.scores.overallEssayScore}/10 overall (Relevance ${essayAnalysis.scores.topicRelevance}/10, Clarity ${essayAnalysis.scores.clarity}/10, Structure ${essayAnalysis.scores.logicalStructure}/10, Depth ${essayAnalysis.scores.depthOfThought}/10, Reasoning ${essayAnalysis.scores.criticalReasoning}/10, Real-Life Link ${essayAnalysis.scores.realLifeConnections}/10, and Conclusion ${essayAnalysis.scores.conclusionQuality}/10). ${essayAnalysis.scores.bookLearningIntegration}`,
+    monthlyEssayEvaluation: `Essay ID ${currentEssayId} ("${essayTopic}") scored ${essayAnalysis.scores.overallEssayScore}/10. ${essayAnalysis.scores.detailedEvaluation} ${essayAnalysis.scores.bookLearningIntegration}`,
 
-    comparisonWithPreviousMte: hasHistory
-      ? `Comparing ${monthLabel} against your ${pluralize(
-          historicalSubmissions.length,
-          'previous MTE'
-        )} (most recently ${asStr(
-          prevSub?.monthLabel,
-          'last month'
-        )}): Academic growth is ${academicAssessment.verdict} (${academicScore}/10), Intellectual thinking is ${intellectualAssessment.verdict} (${intellectualScore}/10), Reading is ${readingAssessment.verdict} (${completedReading.length} completed vs ${prevReadingCompleted} earlier), your essay moved from ${pluralize(
-          prevEssayWordCount,
-          'word'
-        )} to ${pluralize(
-          essayAnalysis.wordCount,
-          'word'
-        )}, and weekly exercise moved from ${pluralize(prevExerciseDays, 'day')} to ${pluralize(
-          exerciseDays,
-          'day'
-        )}. ${previousMentorSummary}`
-      : `Insufficient historical evidence for multi-month comparison yet: ${monthLabel} is your first MTE in this cycle record. Instead of guessing past progress, these real reflections (${academicScore}/10 Academic, ${essayAnalysis.scores.overallEssayScore}/10 Essay, ${readingScore}/10 Reading, ${personalScore}/10 Habits) become your honest starting point for next month.`,
+    comparisonWithPreviousMte: prevSub && previousEssayId
+      ? `${comparisonSummary} Academic: ${academicScore}/10 (${academicAssessment.verdict}), Habits: ${exerciseDays} days/week (was ${prevExerciseDays}).`
+      : comparisonSummary,
 
     strengthsIdentified: strengths.map((s, i) => `${i + 1}. ${s}`).join(' '),
 

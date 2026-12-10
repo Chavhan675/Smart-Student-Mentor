@@ -195,6 +195,42 @@ export function getLiveCyclePreset(referenceDate = new Date()) {
   return buildCyclePreset({ month, calendarYear });
 }
 
+export function generateUniqueEssayId(params: {
+  submissionId?: string;
+  studentId?: string;
+  academicYear?: string;
+  month?: number;
+  existingEssayId?: string;
+}): string {
+  const existing = (params.existingEssayId || '').trim();
+  if (/^ESSAY-[A-Z0-9-]+$/i.test(existing)) {
+    return existing.toUpperCase();
+  }
+  const safeMonth = Math.min(12, Math.max(1, Math.trunc(params.month || new Date().getMonth() + 1)));
+  const academicYear = (params.academicYear || getAcademicYearForMonth(new Date().getFullYear(), safeMonth)).trim();
+  const calYear = getCalendarYearForAcademicMonth(academicYear, safeMonth);
+  const mm = String(safeMonth).padStart(2, '0');
+  const seed = `${params.submissionId || ''}|${params.studentId || ''}|${academicYear}|${safeMonth}`;
+
+  // Dual 32-bit FNV-1a hashes to produce a deterministic 6-character alphanumeric essay identifier
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < seed.length; i++) {
+    const ch = seed.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= ch + i;
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  const code = ((h1 >>> 0).toString(36) + (h2 >>> 0).toString(36))
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .padEnd(6, '0')
+    .slice(0, 6);
+
+  return `ESSAY-${calYear}${mm}-${code}`;
+}
+
 export interface PreviousGoalCarryover {
   goalTitle: string;
   status?: 'planned' | 'in_progress' | 'completed';
@@ -464,6 +500,12 @@ export function createEmptyMteDraft(params: {
       connections: [{ personNameOrInitials: '', context: '', whatYouLearnt: '' }],
     },
     essay: {
+      essayId: generateUniqueEssayId({
+        submissionId: params.id,
+        studentId: params.studentId,
+        academicYear: params.academicYear,
+        month: params.month,
+      }),
       topic: '',
       booksReferenced: '',
       content: '',

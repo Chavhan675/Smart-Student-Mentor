@@ -832,53 +832,26 @@ export function analyzeEssayWithNlp(params: {
       : 'Balanced & Thoughtful';
 
   const voiceHighlight = nlp.standoutSentence || openingSentence;
-  const firstName = params.studentFirstName ? `${params.studentFirstName}, ` : '';
 
   const detailedEvaluation = [
-    `${firstName}reading your essay on "${topic}" feels genuinely personal (${pluralize(
-      nlp.wordCount,
-      'word'
-    )} across ${pluralize(nlp.paragraphCount, 'paragraph')}).`,
-    voiceHighlight
-      ? `One line that stands out right away is "${voiceHighlight}" — it sounds like your own real thinking.`
-      : '',
-    matchedTopicStems.length > 0
-      ? `You stay focused on "${topic}" and explore ideas like ${humanJoin(
-          nlp.salientKeyphrases.slice(0, 3)
-        ) || 'your personal growth'}.`
-      : `You start with "${openingSentence}". Repeating the main idea of "${topic}" in your middle paragraphs will keep your essay even more connected.`,
-    discourseTotal >= 3
-      ? `Your thoughts flow well because you explain why things happened and give real examples.`
-      : `To make your essay even clearer, add a simple "because..." or "for example, when I..." right after your main point.`,
+    `Your essay "${topic}" (${pluralize(nlp.wordCount, 'word')}) expresses your own perspective clearly${
+      voiceHighlight ? `, especially when you wrote: "${voiceHighlight}".` : '.'
+    }`,
+    discourseTotal >= 2
+      ? `You explained your ideas well with reasons and real examples.`
+      : `Add one "because..." reason and one short real-life example to make your main point stronger.`,
     nlp.longSentences.length > 0
-      ? `Easy readability tip: "${longestSentenceSample}" puts several ideas into one long line—breaking it into two shorter sentences makes your point much easier to read.`
-      : nlp.vagueFillersFound.length >= 2
-      ? `Clarity tip: replacing general words like "${nlp.vagueFillersFound
-          .slice(0, 2)
-          .join('" or "')}" with one real detail from your week will make your writing much stronger.`
-      : nlp.repeatedOpenersCount >= 3
-      ? `A few sentences in a row start with the same word; changing how you begin each line will make your essay smoother to read.`
-      : `Your sentence length feels natural and easy to follow.`,
-    !nlp.hasDevelopedMiddleBody && nlp.paragraphCount >= 2
-      ? `In the middle of your essay, adding one short real-life moment from this month will bring your message to life.`
-      : '',
-    hasExplicitConclusion
-      ? `Your ending ("${closingSentence}") gives the reader a clear final takeaway.`
-      : `To finish strongly, end with two simple lines: what you learned about yourself, and one small habit you will try next month.`,
-    params.deepMode && midPointSentence && midPointSentence !== voiceHighlight
-      ? `In the middle ("${midPointSentence}"), you touch your strongest point—adding one "However, in practice..." contrast right beside it will make your thinking stand out even more.`
-      : '',
+      ? `Splitting long sentences like "${snippetText(longestSentenceSample, 75)}" into two short lines will make it easier to read.`
+      : !hasExplicitConclusion
+      ? `End with 1–2 clear lines stating what you learned and one small step for next month.`
+      : `Your ending ("${closingSentence}") leaves a clear final thought.`,
   ]
     .filter(Boolean)
     .join(' ');
 
   const bookLearningIntegration = hasBookReferenceInEssay
-    ? `You connected "${booksRef || humanJoin(params.readingTitles) || 'your reading'}" naturally inside your essay${
-        matchedBookStems.length > 0
-          ? ` around ideas like ${humanJoin(matchedBookStems.slice(0, 3))}`
-          : ''
-      }. To make it even stronger next month, put one short quote or chapter lesson right next to something that happened in your own week.`
-    : `You wrote "${booksRef || 'your book/video'}" in the reference box, so be sure to mention one real lesson from it inside your essay paragraphs too. Even 2 or 3 simple sentences showing how that idea helped you will make your essay much richer.`;
+    ? `You connected "${booksRef || humanJoin(params.readingTitles) || 'your reading'}" directly inside your essay.`
+    : `Next time, mention one idea from "${booksRef || humanJoin(params.readingTitles) || 'your book/video'}" inside an essay paragraph.`;
 
   return {
     ...nlp,
@@ -1038,6 +1011,82 @@ export function understandStudentEntry(text: string, fallbackTopic = 'your work'
     quotedThought,
     plainMeaning: meaningMap[detected],
   };
+}
+
+export function understandFullMteMessage(params: {
+  studentFirstName: string;
+  monthLabel: string;
+  essayTopic: string;
+  essayContent: string;
+  booksReferenced: string;
+  subjects: Array<{ subjectName: string; selfAssessment: number; justification: string }>;
+  projectTitle: string;
+  projectProgress: string;
+  difficultiesText: string;
+  habitReflection: string;
+  comingGoalTitle?: string;
+}): string {
+  const firstName = params.studentFirstName || 'You';
+  const essayIntention = understandStudentEntry(
+    `${params.essayTopic}. ${params.essayContent}`,
+    params.essayTopic || 'your reflection'
+  );
+  const essaySents = splitHumanSentences(params.essayContent);
+  const essayAnchor = selectStandoutHumanSentence(essaySents, []) || snippetText(params.essayContent, 125);
+
+  const weakestSub =
+    params.subjects.length > 0
+      ? [...params.subjects].sort((a, b) => a.selfAssessment - b.selfAssessment)[0]
+      : null;
+  const strongestSub =
+    params.subjects.length > 0
+      ? [...params.subjects].sort((a, b) => b.selfAssessment - a.selfAssessment)[0]
+      : null;
+
+  const mteCombined = [
+    ...params.subjects.map((s) => s.justification),
+    params.projectProgress,
+    params.difficultiesText,
+    params.habitReflection,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const mteUnderstood = understandStudentEntry(mteCombined, params.projectTitle || 'your studies');
+
+  const lines: string[] = [];
+  if (essayAnchor) {
+    lines.push(
+      `${firstName}, in your ${params.monthLabel} MTE and essay ("${params.essayTopic}"), you wanted to share that: ${essayIntention.plainMeaning.replace(/^You\s+/i, 'you ')} (shown when you wrote: "${essayAnchor}").`
+    );
+  } else {
+    lines.push(
+      `${firstName}, in your ${params.monthLabel} MTE, ${essayIntention.plainMeaning.replace(/^You\s+/i, 'you ')}`
+    );
+  }
+
+  const extraDetails: string[] = [];
+  if (strongestSub && weakestSub && strongestSub.subjectName !== weakestSub.subjectName) {
+    extraDetails.push(
+      `you feel confident in ${strongestSub.subjectName} (${strongestSub.selfAssessment}/10) while finding ${weakestSub.subjectName} (${weakestSub.selfAssessment}/10) harder`
+    );
+  } else if (strongestSub) {
+    extraDetails.push(`you are focusing on ${strongestSub.subjectName} (${strongestSub.selfAssessment}/10)`);
+  }
+  if (params.projectTitle && params.projectProgress) {
+    extraDetails.push(`you are working on "${params.projectTitle}"`);
+  }
+  if (params.difficultiesText.trim().length >= 6) {
+    extraDetails.push(mteUnderstood.plainMeaning.replace(/^You\s+/i, 'and '));
+  }
+  if (params.comingGoalTitle) {
+    extraDetails.push(`your main goal ahead is "${params.comingGoalTitle}"`);
+  }
+
+  if (extraDetails.length > 0) {
+    lines.push(`Across your MTE, ${humanJoin(extraDetails)}.`);
+  }
+
+  return lines.join(' ');
 }
 
 export function buildEssayNlpSuggestions(params: {

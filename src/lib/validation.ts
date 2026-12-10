@@ -152,6 +152,7 @@ export const mteSubmissionValidationSchema = z.object({
     ).min(1, 'Record at least one person or interaction and what you learnt'),
   }),
   essay: z.object({
+    essayId: z.string().trim().max(64).optional(),
     topic: z.string().trim().min(3, 'Essay topic is required').max(200),
     booksReferenced: z.string().trim().min(2, 'Mention books/videos connected to your essay').max(500),
     content: z.string().trim().min(100, 'Essay must be at least 100 characters in your own words').max(15000),

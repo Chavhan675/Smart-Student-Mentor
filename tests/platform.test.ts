@@ -22,6 +22,7 @@ import {
   evaluateCompletedSections,
   evaluateEssayReadiness,
   formatSubmissionStatus,
+  generateUniqueEssayId,
   getLiveCyclePreset,
   MTE_MISSIONS,
 } from '../src/lib/mte-utils.ts';
@@ -830,6 +831,115 @@ describe('Guruji Education Foundation — MTE & Validation Tests', () => {
     // Verify Jan 2027 (month 1 of 2026-2027) sorts AFTER Dec 2026 (month 12 of 2026-2027)
     expect(cycleSortTimestamp('2026-2027', 1)).toBeGreaterThan(cycleSortTimestamp('2026-2027', 12));
     expect(cycleSortTimestamp('2026-2027', 12)).toBeGreaterThan(cycleSortTimestamp('2026-2027', 11));
+  });
+
+  it('assigns deterministic Unique Essay IDs, understands student intent, and compares current essay with previous essay', async () => {
+    const { runMteAiAnalysis } = await import('../server/ai-engine.ts');
+
+    const novId = generateUniqueEssayId({
+      submissionId: 'mte_stuA_cycle11',
+      studentId: 'stuA',
+      academicYear: '2026-2027',
+      month: 11,
+    });
+    const decId = generateUniqueEssayId({
+      submissionId: 'mte_stuA_cycle12',
+      studentId: 'stuA',
+      academicYear: '2026-2027',
+      month: 12,
+    });
+    const otherStudentDecId = generateUniqueEssayId({
+      submissionId: 'mte_stuB_cycle12',
+      studentId: 'stuB',
+      academicYear: '2026-2027',
+      month: 12,
+    });
+
+    expect(novId).toMatch(/^ESSAY-202611-[A-Z0-9]{6}$/);
+    expect(decId).toMatch(/^ESSAY-202612-[A-Z0-9]{6}$/);
+    expect(decId).not.toBe(novId);
+    expect(decId).not.toBe(otherStudentDecId);
+    expect(
+      generateUniqueEssayId({
+        submissionId: 'mte_stuA_cycle12',
+        studentId: 'stuA',
+        academicYear: '2026-2027',
+        month: 12,
+      })
+    ).toBe(decId);
+
+    const prevSub = createEmptyMteDraft({
+      id: 'mte_stuA_cycle11',
+      studentId: 'stuA',
+      studentName: 'Prathmesh Ghodke',
+      cycleId: 'cycle_20262027_m11',
+      academicYear: '2026-2027',
+      month: 11,
+      monthLabel: 'November 2026',
+    });
+    prevSub.status = 'ai_completed';
+    prevSub.essay = {
+      essayId: novId,
+      topic: 'Handling Study Distractions',
+      booksReferenced: 'Atomic Habits',
+      content: 'Mobile distractions disturbed my study schedule this month.',
+      wordCount: 9,
+      writtenInOwnWords: true,
+    };
+
+    const currSub = createEmptyMteDraft({
+      id: 'mte_stuA_cycle12',
+      studentId: 'stuA',
+      studentName: 'Prathmesh Ghodke',
+      cycleId: 'cycle_20262027_m12',
+      academicYear: '2026-2027',
+      month: 12,
+      monthLabel: 'December 2026',
+    });
+    currSub.status = 'submitted';
+    currSub.academicProgress.subjects = [
+      {
+        subjectName: 'Algorithms',
+        selfAssessment: 7,
+        justification: 'Practiced recursion problems daily and felt more confident.',
+      },
+    ];
+    currSub.academicProgress.realLifeProjectTitle = 'Campus Attendance Tracker';
+    currSub.academicProgress.realLifeProjectProgress = 'Built login and daily attendance screen.';
+    currSub.essay = {
+      essayId: decId,
+      topic: 'How Focus Improved My Exam Preparation',
+      booksReferenced: 'Atomic Habits',
+      content:
+        'Last month mobile scrolling broke my focus during evening study.\n\nBecause I read Atomic Habits, I started keeping my phone outside my room for forty minutes every night. For example, this week I solved fifteen algorithm problems calmly without checking messages.\n\nHowever, physics derivations still need slower revision. Going forward, I will protect this quiet forty-minute block daily so exam preparation stays steady.',
+      wordCount: 62,
+      writtenInOwnWords: true,
+    };
+
+    const report = await runMteAiAnalysis({
+      model: 'guruji-mentor-v1',
+      studentProfile: {
+        fullName: 'Prathmesh Ghodke',
+        institution: 'SGGS Nanded',
+        courseOrGrade: 'B.Tech',
+        academicYear: '2026-2027',
+      },
+      currentSubmission: currSub as unknown as Record<string, unknown>,
+      historicalSubmissions: [prevSub as unknown as Record<string, unknown>],
+      previousReports: [],
+      previousMentorFeedback: [],
+    });
+
+    const evalDetail = report.structuredAnalysis.essayEvaluation;
+    expect(evalDetail.essayId).toBe(decId);
+    expect(evalDetail.previousEssayId).toBe(novId);
+    expect(evalDetail.previousEssayMonthLabel).toBe('November 2026');
+    expect(evalDetail.comparisonSummary).toContain(decId);
+    expect(evalDetail.comparisonSummary).toContain(novId);
+    expect(typeof evalDetail.scoreDeltaFromPrevious).toBe('number');
+    expect(evalDetail.understoodMteMessage).toContain('Prathmesh');
+    expect(evalDetail.understoodMteMessage).toContain('Algorithms');
+    expect(report.narrativeReport.overallGrowthReflection).toContain('Prathmesh');
   });
 });
 

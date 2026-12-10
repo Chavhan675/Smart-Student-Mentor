@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { FileSpreadsheet, MessageSquare, Printer, RefreshCw, Send, X } from 'lucide-react';
 import { exportSubmissionToExcel } from '../lib/excel-export.ts';
-import { formatSubmissionStatus } from '../lib/mte-utils.ts';
+import { formatSubmissionStatus, generateUniqueEssayId } from '../lib/mte-utils.ts';
 import { postMteMessage } from '../lib/firestore-service.ts';
 import { mteMessageSchema } from '../lib/validation.ts';
 import type {
@@ -27,27 +27,6 @@ interface ReportViewModalProps {
   onRegenerateAi?: (reason: string) => Promise<void>;
   onClose: () => void;
 }
-
-const NARRATIVE_SECTION_LABELS: Array<{
-  key: keyof AiFeedbackReport['narrativeReport'];
-  title: string;
-}> = [
-  { key: 'studentAndPeriodDetails', title: '1. Student & Month Details' },
-  { key: 'overallGrowthReflection', title: '2. Overall Summary' },
-  { key: 'monthlyEssayEvaluation', title: '3. Monthly Essay Review' },
-  { key: 'personalizedRecommendations', title: '4. Essay Suggestions' },
-  { key: 'academicDevelopment', title: '5. Academic Progress' },
-  { key: 'intellectualAndThinkingDevelopment', title: '6. Thinking & Learning' },
-  { key: 'coCurricularAndSocialDevelopment', title: '7. Activities & Teamwork' },
-  { key: 'readingAndKnowledgeDevelopment', title: '8. Reading & Videos' },
-  { key: 'personalHabitsAndSelfDiscipline', title: '9. Daily Habits' },
-  { key: 'comparisonWithPreviousMte', title: '10. Progress Compared to Last Month' },
-  { key: 'strengthsIdentified', title: '11. Strengths' },
-  { key: 'areasWhereYouCanImprove', title: '12. Areas to Improve' },
-  { key: 'uncompletedPreviousGoals', title: '13. Pending Goals' },
-  { key: 'nextMonthsGrowthMission', title: '14. Next Month Focus' },
-  { key: 'finalMessageFromAiMentor', title: '15. Closing Note' },
-];
 
 export const ReportViewModal: React.FC<ReportViewModalProps> = ({
   submission,
@@ -282,213 +261,209 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                 </div>
               ) : (
                 <>
-                  <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      Growth Report · {submission.monthLabel}
-                    </div>
-                    {canRegenerateAi && onRegenerateAi && (
-                      <button
-                        type="button"
-                        disabled={regenerating}
-                        onClick={async () => {
-                          setRegenerating(true);
-                          try {
-                            await onRegenerateAi('Updated evaluation');
-                          } finally {
-                            setRegenerating(false);
-                          }
-                        }}
-                        className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0F5C4D] dark:text-teal-400 border border-[#0F5C4D]/30 rounded-lg hover:bg-teal-50 dark:hover:bg-teal-950/30 disabled:opacity-60 cursor-pointer"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${regenerating ? 'animate-spin' : ''}`} />
-                        {regenerating ? 'Updating...' : 'Refresh Report'}
-                      </button>
-                    )}
-                  </div>
+                  {(() => {
+                    const essayEval = currentAi.structuredAnalysis.essayEvaluation;
+                    const currentEssayId =
+                      essayEval.essayId ||
+                      generateUniqueEssayId({
+                        submissionId: submission.id,
+                        studentId: submission.studentId,
+                        academicYear: submission.academicYear,
+                        month: submission.month,
+                        existingEssayId: submission.essay.essayId,
+                      });
+                    const prevEssayId = essayEval.previousEssayId || null;
+                    const delta = essayEval.scoreDeltaFromPrevious;
+                    const understoodText =
+                      essayEval.understoodMteMessage ||
+                      currentAi.narrativeReport.overallGrowthReflection;
+                    const comparisonText =
+                      essayEval.comparisonSummary ||
+                      currentAi.narrativeReport.comparisonWithPreviousMte;
+                    const essayArea =
+                      currentAi.structuredAnalysis.improvementAreas.find((a) =>
+                        a.areaTitle.toLowerCase().includes('essay')
+                      ) || currentAi.structuredAnalysis.improvementAreas[0];
 
-                  {/* Essay-Only Evaluation & Suggestion */}
-                  <section className="p-6 md:p-8 bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl space-y-6">
-                    <div className="flex flex-wrap items-baseline justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-                      <h3 className="font-display text-xl font-semibold text-slate-900 dark:text-slate-100">
-                        Essay Evaluation &amp; Suggestion
-                      </h3>
-                      <span className="font-mono text-sm font-semibold tabular-nums text-[#0F5C4D] dark:text-teal-400">
-                        {currentAi.structuredAnalysis.essayEvaluation.overallEssayScore} / 10
-                      </span>
-                    </div>
-
-                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-7">
-                      {currentAi.structuredAnalysis.essayEvaluation.detailedEvaluation}
-                    </p>
-
-                    {(() => {
-                      const essayArea =
-                        currentAi.structuredAnalysis.improvementAreas.find((a) =>
-                          a.areaTitle.toLowerCase().includes('essay')
-                        ) || currentAi.structuredAnalysis.improvementAreas[0];
-                      const essayRec =
-                        currentAi.structuredAnalysis.specificRecommendations.find((r) =>
-                          /essay/i.test(r)
-                        ) || currentAi.structuredAnalysis.specificRecommendations[0];
-
-                      return (
-                        <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-                          <h4 className="text-sm font-semibold text-[#0F5C4D] dark:text-teal-400">
-                            Essay Suggestion
-                          </h4>
-                          {essayArea?.whatNeedsImprovement && (
-                            <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
-                              {essayArea.whatNeedsImprovement}
-                            </p>
-                          )}
-                          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                            <span className="font-semibold text-slate-900 dark:text-slate-100">Next step: </span>
-                            {essayArea?.practicalAction || essayRec}
-                          </p>
-                          {essayArea?.howToImprove && (
-                            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                              <span className="font-semibold text-slate-800 dark:text-slate-200">Strategy to improve: </span>
-                              {essayArea.howToImprove.replace(/^Strategy:\s*/i, '')}
-                            </p>
-                          )}
-                          {essayArea?.howSuccessMeasured && (
-                            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                              <span className="font-medium text-slate-700 dark:text-slate-300">Goal check: </span>
-                              {essayArea.howSuccessMeasured}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })()}
-                  </section>
-
-                  {/* Category Evidence & Historical Comparison Grid (Essay Rubric First) */}
-                  <div className="space-y-4">
-                    <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-                      Category Growth Summary
-                    </h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Essay Rubric Card First */}
-                      <div className="p-5 border border-slate-200 dark:border-slate-800 rounded-xl space-y-2.5">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                            01. Monthly Essay
-                          </h4>
-                          <span className="font-mono text-xs font-semibold tabular-nums text-[#0F5C4D] dark:text-teal-400">
-                            {currentAi.structuredAnalysis.essayEvaluation.overallEssayScore}/10
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300 pt-1">
-                          <span>Relevance: {currentAi.structuredAnalysis.essayEvaluation.topicRelevance}/10</span>
-                          <span>Clarity: {currentAi.structuredAnalysis.essayEvaluation.clarity}/10</span>
-                          <span>Structure: {currentAi.structuredAnalysis.essayEvaluation.logicalStructure}/10</span>
-                          <span>Depth: {currentAi.structuredAnalysis.essayEvaluation.depthOfThought}/10</span>
-                          <span>Reasoning: {currentAi.structuredAnalysis.essayEvaluation.criticalReasoning}/10</span>
-                          <span>Real-Life Link: {currentAi.structuredAnalysis.essayEvaluation.realLifeConnections}/10</span>
-                          <span>Conclusion: {currentAi.structuredAnalysis.essayEvaluation.conclusionQuality}/10</span>
-                        </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed pt-1">
-                          {currentAi.structuredAnalysis.essayEvaluation.bookLearningIntegration}
-                        </p>
-                      </div>
-
-                      {[
-                        currentAi.structuredAnalysis.academicDevelopment,
-                        currentAi.structuredAnalysis.intellectualDevelopment,
-                        currentAi.structuredAnalysis.communicationAndSocial,
-                        currentAi.structuredAnalysis.personalDevelopment,
-                        currentAi.structuredAnalysis.readingAndKnowledge,
-                      ].map((cat) => (
-                        <div
-                          key={cat.category}
-                          className="p-5 border border-slate-200 dark:border-slate-800 rounded-xl space-y-2"
-                        >
-                          <div className="flex items-baseline justify-between gap-2">
-                            <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                              {cat.category}
-                            </h4>
-                            <span className="font-mono text-xs font-semibold tabular-nums text-[#0F5C4D] dark:text-teal-400">
-                              {cat.scoreOutOf10}/10 · {cat.verdict === 'Insufficient historical evidence' ? 'First Month' : cat.verdict}
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+                          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                            <span>{submission.monthLabel}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono font-semibold text-[#0F5C4D] dark:text-teal-400">
+                              Essay ID: {currentEssayId}
                             </span>
                           </div>
-                          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                            {cat.summary}
-                          </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            <strong className="text-slate-700 dark:text-slate-200">From your MTE:</strong>{' '}
-                            {cat.evidenceFromCurrentMte}
-                          </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            <strong className="text-slate-700 dark:text-slate-200">Trend:</strong>{' '}
-                            {cat.historicalComparisonNote}
-                          </p>
+                          {canRegenerateAi && onRegenerateAi && (
+                            <button
+                              type="button"
+                              disabled={regenerating}
+                              onClick={async () => {
+                                setRegenerating(true);
+                                try {
+                                  await onRegenerateAi('Updated essay comparison');
+                                } finally {
+                                  setRegenerating(false);
+                                }
+                              }}
+                              className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0F5C4D] dark:text-teal-400 border border-[#0F5C4D]/30 rounded-lg hover:bg-teal-50 dark:hover:bg-teal-950/30 disabled:opacity-60 cursor-pointer"
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 ${regenerating ? 'animate-spin' : ''}`} />
+                              {regenerating ? 'Updating...' : 'Refresh Result'}
+                            </button>
+                          )}
                         </div>
-                      ))}
-                    </div>
-                  </div>
 
-                  {/* Essay-Only Improvement Breakdown */}
-                  <div className="space-y-4">
-                    <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-                      How to Improve Your Essay
-                    </h3>
-                    <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl">
-                      {currentAi.structuredAnalysis.improvementAreas
-                        .filter((area, idx) => idx === 0 || area.areaTitle.toLowerCase().includes('essay'))
-                        .slice(0, 1)
-                        .map((area, idx) => (
-                        <div key={idx} className="p-5 md:p-6 space-y-3 text-sm">
-                          <h4 className="font-semibold text-slate-900 dark:text-slate-100">
-                            {area.areaTitle}
-                          </h4>
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                            <p><strong className="text-slate-800 dark:text-slate-200">What you wrote:</strong> {area.whatStudentIsDoing}</p>
-                            <p><strong className="text-slate-800 dark:text-slate-200">What to focus on:</strong> {area.whatNeedsImprovement}</p>
-                            <p><strong className="text-slate-800 dark:text-slate-200">Why it helps you:</strong> {area.whyItMatters}</p>
-                            <p><strong className="text-slate-800 dark:text-slate-200">Strategy to improve:</strong> {area.howToImprove.replace(/^Strategy:\s*/i, '')}</p>
-                            <p><strong className="text-slate-800 dark:text-slate-200">This week&apos;s step:</strong> {area.practicalAction}</p>
-                            <p><strong className="text-slate-800 dark:text-slate-200">How you&apos;ll see progress:</strong> {area.howSuccessMeasured}</p>
+                        {/* 1. What We Understood From Your MTE */}
+                        <section className="p-6 bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl space-y-2.5">
+                          <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
+                            What You Shared in Your MTE
+                          </h3>
+                          <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                            {understoodText}
+                          </p>
+                        </section>
+
+                        {/* 2. Essay Comparison (Previous Essay ID vs Current Essay ID) */}
+                        <section className="p-6 border border-slate-200 dark:border-slate-800 rounded-xl space-y-4">
+                          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+                            <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
+                              Essay Comparison
+                            </h3>
+                            <span className="font-mono text-sm font-semibold tabular-nums text-[#0F5C4D] dark:text-teal-400">
+                              Score: {essayEval.overallEssayScore} / 10
+                              {typeof delta === 'number' && (
+                                <span className={delta >= 0 ? 'text-emerald-600 dark:text-emerald-400 ml-2' : 'text-amber-600 dark:text-amber-400 ml-2'}>
+                                  ({delta > 0 ? `+${delta}` : delta})
+                                </span>
+                              )}
+                            </span>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
 
-                  {/* Full Narrative Report */}
-                  <div className="space-y-6 pt-4 border-t border-slate-200 dark:border-slate-800">
-                    <h3 className="font-display text-xl font-semibold text-slate-900 dark:text-slate-100">
-                      Section-by-Section Summary
-                    </h3>
-                    <div className="space-y-6">
-                      {NARRATIVE_SECTION_LABELS.map((sec) => {
-                        const essayArea =
-                          currentAi.structuredAnalysis.improvementAreas.find((a) =>
-                            a.areaTitle.toLowerCase().includes('essay')
-                          ) || currentAi.structuredAnalysis.improvementAreas[0];
-                        const essayRec =
-                          currentAi.structuredAnalysis.specificRecommendations.find((r) =>
-                            /essay/i.test(r)
-                          ) || currentAi.structuredAnalysis.specificRecommendations[0];
-                        const text =
-                          sec.key === 'personalizedRecommendations' && essayRec
-                            ? `1. ${essayRec}`
-                            : sec.key === 'areasWhereYouCanImprove' && essayArea
-                            ? `${essayArea.areaTitle}: Right now, ${essayArea.whatStudentIsDoing} Where to focus next: ${essayArea.whatNeedsImprovement} (${essayArea.whyItMatters}) ${essayArea.howToImprove} Practical step: ${essayArea.practicalAction} How you will know it worked: ${essayArea.howSuccessMeasured}`
-                            : currentAi.narrativeReport[sec.key];
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="p-4 bg-slate-50/60 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-lg space-y-1">
+                              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                                Previous Essay
+                              </p>
+                              {prevEssayId ? (
+                                <>
+                                  <p className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                    {prevEssayId}
+                                  </p>
+                                  <p className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
+                                    {essayEval.previousEssayTopic || 'Previous Essay'}
+                                  </p>
+                                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                                    {essayEval.previousEssayMonthLabel} ·{' '}
+                                    {essayEval.previousEssayScore !== null && essayEval.previousEssayScore !== undefined
+                                      ? `${essayEval.previousEssayScore}/10`
+                                      : 'Submitted'}{' '}
+                                    · {essayEval.previousEssayWordCount ?? 0} words
+                                  </p>
+                                </>
+                              ) : (
+                                <p className="text-xs text-slate-500 dark:text-slate-400 pt-1">
+                                  No earlier essay yet. This essay sets your baseline.
+                                </p>
+                              )}
+                            </div>
 
-                        return (
-                          <article key={sec.key} className="space-y-1.5">
-                            <h4 className="text-sm font-semibold text-[#0F5C4D] dark:text-teal-400">
-                              {sec.title}
-                            </h4>
-                            <p className="text-sm text-slate-700 dark:text-slate-300 leading-7 whitespace-pre-line">
-                              {text}
-                            </p>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  </div>
+                            <div className="p-4 bg-teal-50/40 dark:bg-teal-950/20 border border-[#0F5C4D]/30 dark:border-teal-800 rounded-lg space-y-1">
+                              <p className="text-xs font-medium text-[#0F5C4D] dark:text-teal-400">
+                                Current Essay
+                              </p>
+                              <p className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                {currentEssayId}
+                              </p>
+                              <p className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
+                                {submission.essay.topic || 'Monthly Essay'}
+                              </p>
+                              <p className="text-xs text-slate-600 dark:text-slate-300">
+                                {submission.monthLabel} · {essayEval.overallEssayScore}/10 · {submission.essay.wordCount} words
+                              </p>
+                            </div>
+                          </div>
+
+                          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                            {comparisonText}
+                          </p>
+                        </section>
+
+                        {/* 3. Clear Essay Feedback & Next Step */}
+                        <section className="p-6 border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
+                          <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
+                            Essay Feedback &amp; Next Step
+                          </h3>
+                          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                            {essayEval.detailedEvaluation}
+                          </p>
+                          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                            {essayEval.bookLearningIntegration}
+                          </p>
+                          {(essayArea?.practicalAction || essayArea?.whatNeedsImprovement) && (
+                            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1">
+                              <p className="text-xs font-semibold text-[#0F5C4D] dark:text-teal-400">
+                                Next Step for Your Next Essay
+                              </p>
+                              <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                                {essayArea?.practicalAction || essayArea?.whatNeedsImprovement}
+                              </p>
+                            </div>
+                          )}
+                        </section>
+
+                        {/* 4. Scores at a Glance */}
+                        <section className="space-y-3">
+                          <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                            Scores at a Glance
+                          </h3>
+                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+                            {[
+                              {
+                                label: 'Essay',
+                                score: essayEval.overallEssayScore,
+                                status: prevEssayId && typeof delta === 'number'
+                                  ? delta > 0
+                                    ? `+${delta}`
+                                    : delta === 0
+                                    ? 'Steady'
+                                    : String(delta)
+                                  : 'First Essay',
+                              },
+                              ...[
+                                { label: 'Academic', cat: currentAi.structuredAnalysis.academicDevelopment },
+                                { label: 'Thinking', cat: currentAi.structuredAnalysis.intellectualDevelopment },
+                                { label: 'Communication', cat: currentAi.structuredAnalysis.communicationAndSocial },
+                                { label: 'Habits', cat: currentAi.structuredAnalysis.personalDevelopment },
+                                { label: 'Reading', cat: currentAi.structuredAnalysis.readingAndKnowledge },
+                              ].map(({ label, cat }) => ({
+                                label,
+                                score: cat.scoreOutOf10,
+                                status:
+                                  cat.verdict === 'Insufficient historical evidence'
+                                    ? 'First Month'
+                                    : cat.verdict,
+                              })),
+                            ].map((item) => (
+                              <div
+                                key={item.label}
+                                className="p-3.5 border border-slate-200 dark:border-slate-800 rounded-lg space-y-1"
+                              >
+                                <p className="text-xs text-slate-500 dark:text-slate-400">{item.label}</p>
+                                <p className="font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                                  {item.score}/10
+                                </p>
+                                <p className="text-[11px] text-[#0F5C4D] dark:text-teal-400 truncate">
+                                  {item.status}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+                      </>
+                    );
+                  })()}
                 </>
               )}
             </div>

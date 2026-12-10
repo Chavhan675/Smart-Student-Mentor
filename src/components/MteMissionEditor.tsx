@@ -16,6 +16,7 @@ import {
   countWords,
   evaluateCompletedSections,
   evaluateEssayReadiness,
+  generateUniqueEssayId,
   MTE_MISSIONS,
 } from '../lib/mte-utils.ts';
 import { mteSubmissionValidationSchema } from '../lib/validation.ts';
@@ -225,10 +226,18 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
     }
     setSubmitting(true);
     try {
+      const resolvedEssayId = generateUniqueEssayId({
+        submissionId: draft.id,
+        studentId: draft.studentId,
+        academicYear: draft.academicYear,
+        month: draft.month,
+        existingEssayId: draft.essay.essayId,
+      });
       const normalizedDraft: Omit<MteSubmission, 'createdAt' | 'updatedAt'> = {
         ...draft,
         essay: {
           ...draft.essay,
+          essayId: resolvedEssayId,
           wordCount: countWords(draft.essay.content),
         },
       };
@@ -1526,8 +1535,20 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
               {/* SECTION 9: Essay on a topic of your choice including learning from the books read */}
               {activeSection === 9 && (
                 <div className="space-y-4">
-                  <div className="p-4 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg text-xs text-slate-600 dark:text-slate-300">
-                    Write thoughtfully in your own words. Connect ideas from the books or videos you explored with real-life observations, clear reasoning, and a strong conclusion.
+                  <div className="p-4 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+                    <span>
+                      Write in your own words. After submitting, this essay is compared with your previous essay to generate your result.
+                    </span>
+                    <span className="font-mono font-semibold text-[#0F5C4D] dark:text-teal-400">
+                      Essay ID:{' '}
+                      {generateUniqueEssayId({
+                        submissionId: draft.id,
+                        studentId: draft.studentId,
+                        academicYear: draft.academicYear,
+                        month: draft.month,
+                        existingEssayId: draft.essay.essayId,
+                      })}
+                    </span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>

@@ -15,7 +15,9 @@ import {
 } from 'lucide-react';
 import {
   createEmptyMteDraft,
+  cycleSortTimestamp,
   formatSubmissionStatus,
+  generateUniqueEssayId,
   getLiveCyclePreset,
 } from '../lib/mte-utils.ts';
 import { studentRegistrationSchema } from '../lib/validation.ts';
@@ -168,16 +170,34 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   ): Promise<AiFeedbackReport | null> => {
     setAiStatusBanner(`Generating Holistic Growth Report for ${sub.monthLabel}...`);
     try {
-      const historicalSubs = submissions.filter(
-        (s) => s.id !== sub.id && s.status !== 'draft'
-      );
+      const currentTs = cycleSortTimestamp(sub.academicYear, sub.month);
+      const historicalSubs = submissions
+        .filter((s) => s.id !== sub.id && s.status !== 'draft')
+        .sort(
+          (a, b) =>
+            cycleSortTimestamp(b.academicYear, b.month) -
+            cycleSortTimestamp(a.academicYear, a.month)
+        )
+        .filter((s) => cycleSortTimestamp(s.academicYear, s.month) <= currentTs || s.cycleId !== sub.cycleId);
       const existingVersions = aiReports.filter((r) => r.submissionId === sub.id);
       const nextVersion = existingVersions.length
         ? Math.max(...existingVersions.map((r) => r.version)) + 1
         : 1;
 
       const report = await runAiAnalysisWorkflow({
-        submission: sub,
+        submission: {
+          ...sub,
+          essay: {
+            ...sub.essay,
+            essayId: generateUniqueEssayId({
+              submissionId: sub.id,
+              studentId: sub.studentId,
+              academicYear: sub.academicYear,
+              month: sub.month,
+              existingEssayId: sub.essay.essayId,
+            }),
+          },
+        },
         studentProfile,
         historicalSubmissions: historicalSubs,
         previousReports: aiReports.filter((r) => r.submissionId !== sub.id),
@@ -474,22 +494,29 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                     <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
                       <p className="text-xs font-medium text-[#0F5C4D] dark:text-teal-400">
                         {latestReport.monthLabel}
+                        {latestReport.structuredAnalysis.essayEvaluation.essayId
+                          ? ` · ${latestReport.structuredAnalysis.essayEvaluation.essayId}`
+                          : ''}
                       </p>
                       <span className="font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                         Essay {latestReport.structuredAnalysis.essayEvaluation.overallEssayScore}/10
                       </span>
                     </div>
 
-                    {/* Essay-Only Suggestion */}
-                    <div className="pb-4 border-b border-slate-200 dark:border-slate-800 space-y-1.5">
+                    {/* What You Shared & Essay Comparison */}
+                    <div className="pb-4 border-b border-slate-200 dark:border-slate-800 space-y-2">
                       <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        Essay Suggestion
+                        Essay Comparison &amp; Next Step
                       </p>
                       <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
-                        {latestReport.structuredAnalysis.specificRecommendations.find((r) => /essay/i.test(r)) ||
-                          latestReport.structuredAnalysis.specificRecommendations[0] ||
-                          latestReport.structuredAnalysis.improvementAreas[0]?.practicalAction}
+                        {latestReport.structuredAnalysis.essayEvaluation.comparisonSummary ||
+                          latestReport.structuredAnalysis.essayEvaluation.detailedEvaluation}
                       </p>
+                      {latestReport.structuredAnalysis.improvementAreas[0]?.practicalAction && (
+                        <p className="text-xs text-[#0F5C4D] dark:text-teal-400 leading-relaxed">
+                          Next step: {latestReport.structuredAnalysis.improvementAreas[0].practicalAction}
+                        </p>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
@@ -920,61 +947,69 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             </div>
           ) : (
             <>
-              {/* Essay-Based Recommendation & Strategy */}
+              {/* What You Shared & Essay Comparison Card */}
               {(() => {
+                const essayEval = latestReport.structuredAnalysis.essayEvaluation;
                 const essayArea =
                   latestReport.structuredAnalysis.improvementAreas.find((a) =>
                     a.areaTitle.toLowerCase().includes('essay')
                   ) || latestReport.structuredAnalysis.improvementAreas[0];
-                const essayRec =
-                  latestReport.structuredAnalysis.specificRecommendations.find((r) =>
-                    /essay/i.test(r)
-                  ) || latestReport.structuredAnalysis.specificRecommendations[0];
 
                 return (
-                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 md:p-8 space-y-4">
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 md:p-8 space-y-5">
                     <div className="flex flex-wrap items-baseline justify-between gap-4 pb-3 border-b border-slate-200 dark:border-slate-800">
-                      <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-                        Essay Suggestion · {latestReport.monthLabel}
-                      </h2>
+                      <div>
+                        <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
+                          {latestReport.monthLabel} Result
+                        </h2>
+                        {essayEval.essayId && (
+                          <p className="font-mono text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            Essay ID: {essayEval.essayId}
+                            {essayEval.previousEssayId ? ` · Compared with ${essayEval.previousEssayId}` : ''}
+                          </p>
+                        )}
+                      </div>
                       <span className="font-mono text-sm font-semibold tabular-nums text-[#0F5C4D] dark:text-teal-400">
-                        {latestReport.structuredAnalysis.essayEvaluation.overallEssayScore}/10
+                        {essayEval.overallEssayScore}/10
                       </span>
                     </div>
 
-                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                      {latestReport.structuredAnalysis.essayEvaluation.detailedEvaluation}
-                    </p>
+                    {essayEval.understoodMteMessage && (
+                      <div className="space-y-1">
+                        <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          What You Shared in Your MTE
+                        </p>
+                        <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                          {essayEval.understoodMteMessage}
+                        </p>
+                      </div>
+                    )}
 
-                    <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-                      {essayArea?.whatNeedsImprovement && (
-                        <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
-                          {essayArea.whatNeedsImprovement}
-                        </p>
-                      )}
-                      <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">Next step: </span>
-                        {essayArea?.practicalAction || essayRec}
+                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        Comparison With Previous Essay
                       </p>
-                      {essayArea?.howToImprove && (
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                          <span className="font-semibold text-slate-800 dark:text-slate-200">Strategy to improve: </span>
-                          {essayArea.howToImprove.replace(/^Strategy:\s*/i, '')}
-                        </p>
-                      )}
-                      {essayArea?.howSuccessMeasured && (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                          <span className="font-medium text-slate-700 dark:text-slate-300">Goal check: </span>
-                          {essayArea.howSuccessMeasured}
-                        </p>
-                      )}
+                      <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                        {essayEval.comparisonSummary || essayEval.detailedEvaluation}
+                      </p>
                     </div>
+
+                    {essayArea?.practicalAction && (
+                      <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1">
+                        <p className="text-xs font-semibold text-[#0F5C4D] dark:text-teal-400">
+                          Next Step
+                        </p>
+                        <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                          {essayArea.practicalAction}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
 
-              {/* Category Growth Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Simple Score Cards */}
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
                 {[
                   latestReport.structuredAnalysis.academicDevelopment,
                   latestReport.structuredAnalysis.intellectualDevelopment,
@@ -984,23 +1019,16 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 ].map((cat) => (
                   <div
                     key={cat.category}
-                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2"
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1"
                   >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        {cat.category}
-                      </h3>
-                      <span className="font-mono text-xs font-semibold tabular-nums text-[#0F5C4D] dark:text-teal-400">
-                        {cat.scoreOutOf10}/10 ·{' '}
-                        {cat.verdict === 'Insufficient historical evidence' ? 'Baseline month' : cat.verdict}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                      {cat.summary}
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      {cat.category}
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      <strong className="text-slate-700 dark:text-slate-200">Evidence:</strong>{' '}
-                      {cat.evidenceFromCurrentMte}
+                    <p className="font-mono text-lg font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                      {cat.scoreOutOf10}/10
+                    </p>
+                    <p className="text-[11px] text-[#0F5C4D] dark:text-teal-400">
+                      {cat.verdict === 'Insufficient historical evidence' ? 'First Month' : cat.verdict}
                     </p>
                   </div>
                 ))}
@@ -1281,8 +1309,17 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                               {sub.academicYear}
                             </div>
                           </td>
-                          <td className="py-3.5 pr-4 max-w-xs truncate text-slate-700 dark:text-slate-300">
-                            {sub.essay.topic || 'Untitled draft'}
+                          <td className="py-3.5 pr-4 max-w-xs text-slate-700 dark:text-slate-300">
+                            <div className="truncate">{sub.essay.topic || 'Untitled draft'}</div>
+                            <div className="font-mono text-[11px] text-slate-500">
+                              {generateUniqueEssayId({
+                                submissionId: sub.id,
+                                studentId: sub.studentId,
+                                academicYear: sub.academicYear,
+                                month: sub.month,
+                                existingEssayId: sub.essay.essayId,
+                              })}
+                            </div>
                           </td>
                           <td className="py-3.5 pr-4 text-xs text-slate-700 dark:text-slate-300">
                             <span className="inline-flex items-center gap-1">
