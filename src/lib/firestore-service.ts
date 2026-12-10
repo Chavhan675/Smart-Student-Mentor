@@ -14,6 +14,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, BOOTSTRAP_ADMIN_EMAIL, db, handleFirestoreError, OperationType } from './firebase.ts';
+import { runMteAiAnalysis } from '../../server/ai-engine.ts';
 import type {
   AiFeedbackReport,
   AppNotification,
@@ -1220,72 +1221,135 @@ export async function runAiAnalysisWorkflow(params: {
   });
 
   try {
-    const startRes = await fetch('/api/ai/jobs', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
+    const requestPayload = {
+      submissionId: params.submission.id,
+      model: params.aiModel,
+      studentProfile: {
+        fullName: params.studentProfile.fullName,
+        institution: params.studentProfile.institution,
+        courseOrGrade: params.studentProfile.courseOrGrade,
+        academicYear: params.studentProfile.academicYear,
       },
-      body: JSON.stringify({
-        submissionId: params.submission.id,
-        model: params.aiModel,
-        studentProfile: {
-          fullName: params.studentProfile.fullName,
-          institution: params.studentProfile.institution,
-          courseOrGrade: params.studentProfile.courseOrGrade,
-          academicYear: params.studentProfile.academicYear,
-        },
-        currentSubmission: params.submission,
-        historicalSubmissions: params.historicalSubmissions,
-        previousReports: params.previousReports.map((r) => ({
-          monthLabel: r.monthLabel,
-          version: r.version,
-          overallSummary: r.structuredAnalysis.overallSummary,
-          improvementAreas: r.structuredAnalysis.improvementAreas,
-          nextMonthActionPlan: r.structuredAnalysis.nextMonthActionPlan,
-        })),
-        previousMentorFeedback: params.previousMentorFeedback.map((f) => ({
-          monthLabel: f.monthLabel,
-          ratings: f.ratings,
-          observations: f.observations,
-          practicalActions: f.practicalActions,
-        })),
-        regenerationReason: params.regenerationReason,
-      }),
-    });
+      currentSubmission: params.submission as unknown as Record<string, unknown>,
+      historicalSubmissions: params.historicalSubmissions as unknown as Array<Record<string, unknown>>,
+      previousReports: params.previousReports.map((r) => ({
+        monthLabel: r.monthLabel,
+        version: r.version,
+        overallSummary: r.structuredAnalysis.overallSummary,
+        improvementAreas: r.structuredAnalysis.improvementAreas,
+        nextMonthActionPlan: r.structuredAnalysis.nextMonthActionPlan,
+      })),
+      previousMentorFeedback: params.previousMentorFeedback.map((f) => ({
+        monthLabel: f.monthLabel,
+        ratings: f.ratings,
+        observations: f.observations,
+        practicalActions: f.practicalActions,
+      })),
+      regenerationReason: params.regenerationReason,
+    };
 
-    if (!startRes.ok) {
-      const errData = await startRes.json().catch(() => ({}));
-      throw new Error(errData.error || `AI job initiation failed (${startRes.status})`);
-    }
-
-    const { jobId } = (await startRes.json()) as { jobId: string };
-
-    // Poll until completed or failed (up to 90 seconds)
     let jobResult: {
       structuredAnalysis: AiFeedbackReport['structuredAnalysis'];
       narrativeReport: AiFeedbackReport['narrativeReport'];
       modelUsed: string;
     } | null = null;
 
-    for (let i = 0; i < 60; i++) {
-      await new Promise((r) => setTimeout(r, 1500));
-      const pollToken = await user.getIdToken();
-      const pollRes = await fetch(`/api/ai/jobs/${jobId}`, {
-        headers: { Authorization: `Bearer ${pollToken}` },
+    const runLocalBuiltInNlp = () =>
+      runMteAiAnalysis({
+        model: requestPayload.model,
+        studentProfile: requestPayload.studentProfile,
+        currentSubmission: requestPayload.currentSubmission,
+        historicalSubmissions: requestPayload.historicalSubmissions,
+        previousReports: requestPayload.previousReports,
+        previousMentorFeedback: requestPayload.previousMentorFeedback,
+        regenerationReason: requestPayload.regenerationReason,
       });
-      if (!pollRes.ok) {
-        const errData = await pollRes.json().catch(() => ({}));
-        throw new Error(errData.error || 'Failed to poll AI analysis job');
+
+    let backendUnavailable = false;
+    try {
+      const directRes = await fetch('/api/ai/analyze', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(requestPayload),
+      });
+
+      if (directRes.ok) {
+        const directData = (await directRes.json()) as {
+          status?: string;
+          result?: typeof jobResult;
+        };
+        if (directData.result) {
+          jobResult = directData.result;
+        }
+      } else if (
+        directRes.status === 404 ||
+        directRes.status === 405 ||
+        directRes.status === 502 ||
+        directRes.status === 503
+      ) {
+        // Fallback to /api/ai/jobs if server only exposes the job endpoint
+        const startRes = await fetch('/api/ai/jobs', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(requestPayload),
+        });
+
+        if (
+          startRes.status === 404 ||
+          startRes.status === 405 ||
+          startRes.status === 502 ||
+          startRes.status === 503
+        ) {
+          backendUnavailable = true;
+        } else if (!startRes.ok) {
+          const errData = await startRes.json().catch(() => ({}));
+          throw new Error(errData.error || `AI job initiation failed (${startRes.status})`);
+        } else {
+          const { jobId } = (await startRes.json()) as { jobId: string };
+          for (let i = 0; i < 60; i++) {
+            await new Promise((r) => setTimeout(r, 1500));
+            const pollToken = await user.getIdToken();
+            const pollRes = await fetch(`/api/ai/jobs/${jobId}`, {
+              headers: { Authorization: `Bearer ${pollToken}` },
+            });
+            if (pollRes.status === 404) {
+              backendUnavailable = true;
+              break;
+            }
+            if (!pollRes.ok) {
+              const errData = await pollRes.json().catch(() => ({}));
+              throw new Error(errData.error || 'Failed to poll AI analysis job');
+            }
+            const pollData = await pollRes.json();
+            if (pollData.status === 'completed' && pollData.result) {
+              jobResult = pollData.result;
+              break;
+            }
+            if (pollData.status === 'failed') {
+              throw new Error(pollData.error || 'AI analysis failed during processing.');
+            }
+          }
+        }
+      } else {
+        const errData = await directRes.json().catch(() => ({}));
+        throw new Error(errData.error || `AI analysis failed (${directRes.status})`);
       }
-      const pollData = await pollRes.json();
-      if (pollData.status === 'completed' && pollData.result) {
-        jobResult = pollData.result;
-        break;
+    } catch (networkErr) {
+      if (networkErr instanceof TypeError) {
+        backendUnavailable = true;
+      } else {
+        throw networkErr;
       }
-      if (pollData.status === 'failed') {
-        throw new Error(pollData.error || 'AI analysis failed during processing.');
-      }
+    }
+
+    if (!jobResult && backendUnavailable) {
+      jobResult = await runLocalBuiltInNlp();
     }
 
     if (!jobResult) {

@@ -101,6 +101,44 @@ export async function createApp() {
     }
   );
 
+  // Direct synchronous NLP & holistic MTE analysis endpoint (reliable across single & multi-instance deployments)
+  app.post(
+    '/api/ai/analyze',
+    requireFirebaseAuth,
+    aiRateLimit(20, 15 * 60 * 1000),
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = aiAnalysisRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid MTE analysis payload.',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+
+      const payload = parsed.data;
+      try {
+        const result = await runMteAiAnalysis({
+          model: payload.model,
+          studentProfile: payload.studentProfile,
+          currentSubmission: payload.currentSubmission,
+          historicalSubmissions: payload.historicalSubmissions,
+          previousReports: payload.previousReports,
+          previousMentorFeedback: payload.previousMentorFeedback,
+          regenerationReason: payload.regenerationReason,
+        });
+        res.json({
+          status: 'completed',
+          result,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'AI analysis failed unexpectedly.';
+        console.warn(`Direct AI analysis failed: ${message}`);
+        res.status(500).json({ error: message });
+      }
+    }
+  );
+
   // Start background AI analysis job (with duplicate-job guard)
   app.post(
     '/api/ai/jobs',

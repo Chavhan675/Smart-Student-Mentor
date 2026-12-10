@@ -33,7 +33,14 @@ describe('Guruji Server API & Auth Enforcement', () => {
     expect(body.service).toBe('guruji-smart-student-mentor');
   });
 
-  it('rejects unauthenticated POST /api/ai/jobs with 401', async () => {
+  it('rejects unauthenticated POST /api/ai/analyze and POST /api/ai/jobs with 401', async () => {
+    const analyzeRes = await fetch(`${baseUrl}/api/ai/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ submissionId: 'mte_test_1' }),
+    });
+    expect(analyzeRes.status).toBe(401);
+
     const res = await fetch(`${baseUrl}/api/ai/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -44,7 +51,17 @@ describe('Guruji Server API & Auth Enforcement', () => {
     expect(body.error).toMatch(/Authentication required/i);
   });
 
-  it('rejects invalid Bearer tokens on POST /api/ai/jobs and GET /api/ai/jobs/:id with 401', async () => {
+  it('rejects invalid Bearer tokens on POST /api/ai/analyze, POST /api/ai/jobs, and GET /api/ai/jobs/:id with 401', async () => {
+    const analyzeRes = await fetch(`${baseUrl}/api/ai/analyze`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer invalid.jwt.token',
+      },
+      body: JSON.stringify({ submissionId: 'mte_test_1' }),
+    });
+    expect(analyzeRes.status).toBe(401);
+
     const postRes = await fetch(`${baseUrl}/api/ai/jobs`, {
       method: 'POST',
       headers: {

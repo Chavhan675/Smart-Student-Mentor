@@ -594,6 +594,9 @@ function MainApp() {
       body: JSON.stringify({ password: plainPassword }),
     });
     if (!res.ok) {
+      if (res.status === 404 || res.status === 405) {
+        return;
+      }
       const payload = (await res.json().catch(() => ({}))) as { error?: string };
       throw new Error(payload.error || 'Failed to secure password credentials.');
     }

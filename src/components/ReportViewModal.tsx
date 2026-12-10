@@ -254,7 +254,7 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
           {activeTab === 'ai' && (
             <div className="space-y-8">
               {!currentAi ? (
-                <div className="py-12 text-center space-y-3">
+                <div className="py-12 text-center space-y-4">
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                     No Holistic Growth Report has been generated for this submission yet.
                   </p>
@@ -262,6 +262,34 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                     Status: {formatSubmissionStatus(submission.status)}{' '}
                     {submission.aiJobError ? `· ${submission.aiJobError}` : ''}
                   </p>
+                  {regenError && (
+                    <div className="max-w-md mx-auto p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-lg text-xs text-red-700 dark:text-red-300">
+                      {regenError}
+                    </div>
+                  )}
+                  {canRegenerateAi && onRegenerateAi && (
+                    <div>
+                      <button
+                        type="button"
+                        disabled={regenerating}
+                        onClick={async () => {
+                          setRegenError('');
+                          setRegenerating(true);
+                          try {
+                            await onRegenerateAi('Generate holistic NLP growth report');
+                          } catch (err) {
+                            setRegenError(err instanceof Error ? err.message : 'Generation failed');
+                          } finally {
+                            setRegenerating(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] disabled:opacity-60 rounded-lg cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${regenerating ? 'animate-spin' : ''}`} />
+                        {regenerating ? 'Analyzing MTE & Essay...' : 'Generate Growth Report Now'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <>
