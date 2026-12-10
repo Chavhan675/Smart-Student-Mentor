@@ -17,11 +17,11 @@ import {
   createEmptyMteDraft,
   cycleSortTimestamp,
   extractPlainSuggestionSteps,
+  filterStudentFacingPoints,
   formatSubmissionStatus,
   generateUniqueEssayId,
   getLiveCyclePreset,
   splitIntoNumberedPoints,
-  stripMarkdownTokens,
 } from '../lib/mte-utils.ts';
 import { studentRegistrationSchema } from '../lib/validation.ts';
 import {
@@ -238,13 +238,16 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       const essayArea = latestSubReport.structuredAnalysis?.improvementAreas?.[0];
       const legacyText = [
         evalData?.detailedEvaluation || '',
+        evalData?.comparisonSummary || '',
         essayArea?.howToImprove || '',
         essayArea?.whatNeedsImprovement || '',
       ].join(' ');
       const isLegacyReport =
         !evalData?.understoodMteMessage ||
         !/^1\.\s/.test(evalData.understoodMteMessage.trim()) ||
-        /\*\*|Goal check:|Strategy to improve:|blends clear personal voice/i.test(legacyText);
+        /\*\*|Goal check:|Strategy to improve:|blends clear personal voice|compared against this Essay ID automatically|natural, honest storytelling|Read your essay aloud once/i.test(
+          legacyText
+        );
       return isLegacyReport;
     });
     if (!targetSubmission) return;
@@ -523,24 +526,28 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                       </span>
                     </div>
 
-                    {/* What You Shared & Easy Next Steps */}
-                    <div className="pb-4 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+                    {/* Essay Comparison & Essay-Specific Suggestions */}
+                    <div className="space-y-3">
                       <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        Essay Comparison &amp; Structured Suggestions
+                        Essay Comparison &amp; Suggestions
                       </p>
                       <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
-                        {stripMarkdownTokens(
-                          latestReport.structuredAnalysis.essayEvaluation.comparisonSummary ||
-                            latestReport.structuredAnalysis.essayEvaluation.detailedEvaluation
-                        )}
+                        {filterStudentFacingPoints(
+                          splitIntoNumberedPoints(
+                            latestReport.structuredAnalysis.essayEvaluation.comparisonSummary ||
+                              latestReport.structuredAnalysis.essayEvaluation.detailedEvaluation
+                          )
+                        ).join(' ')}
                       </p>
                       {(() => {
                         const essayArea =
                           latestReport.structuredAnalysis.improvementAreas.find((a) =>
                             a.areaTitle.toLowerCase().includes('essay')
                           ) || latestReport.structuredAnalysis.improvementAreas[0];
-                        const steps = extractPlainSuggestionSteps(
-                          essayArea?.howToImprove || essayArea?.practicalAction
+                        const steps = filterStudentFacingPoints(
+                          extractPlainSuggestionSteps(
+                            essayArea?.howToImprove || essayArea?.practicalAction
+                          )
                         );
                         if (steps.length === 0) return null;
                         return (
@@ -554,55 +561,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                           </ol>
                         );
                       })()}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
-                      {[
-                        {
-                          label: 'Essay',
-                          score: latestReport.structuredAnalysis.essayEvaluation.overallEssayScore,
-                          verdict: `${latestMetric?.wordCount ?? 0} words`,
-                        },
-                        {
-                          label: 'Academic',
-                          score: latestReport.structuredAnalysis.academicDevelopment.scoreOutOf10,
-                          verdict: latestReport.structuredAnalysis.academicDevelopment.verdict,
-                        },
-                        {
-                          label: 'Intellectual',
-                          score: latestReport.structuredAnalysis.intellectualDevelopment.scoreOutOf10,
-                          verdict: latestReport.structuredAnalysis.intellectualDevelopment.verdict,
-                        },
-                        {
-                          label: 'Communication',
-                          score: latestReport.structuredAnalysis.communicationAndSocial.scoreOutOf10,
-                          verdict: latestReport.structuredAnalysis.communicationAndSocial.verdict,
-                        },
-                        {
-                          label: 'Habits',
-                          score: latestReport.structuredAnalysis.personalDevelopment.scoreOutOf10,
-                          verdict: latestReport.structuredAnalysis.personalDevelopment.verdict,
-                        },
-                        {
-                          label: 'Reading',
-                          score: latestReport.structuredAnalysis.readingAndKnowledge.scoreOutOf10,
-                          verdict: latestReport.structuredAnalysis.readingAndKnowledge.verdict,
-                        },
-                      ].map((item) => (
-                        <div key={item.label} className="space-y-0.5">
-                          <div className="flex items-baseline justify-between gap-2">
-                            <span className="text-xs text-slate-600 dark:text-slate-400">
-                              {item.label}
-                            </span>
-                            <span className="font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                              {item.score}/10
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {item.verdict === 'Insufficient historical evidence' ? 'Baseline month' : item.verdict}
-                          </p>
-                        </div>
-                      ))}
                     </div>
                   </div>
                 ) : (
@@ -991,14 +949,20 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                   latestReport.structuredAnalysis.improvementAreas.find((a) =>
                     a.areaTitle.toLowerCase().includes('essay')
                   ) || latestReport.structuredAnalysis.improvementAreas[0];
-                const understoodPoints = splitIntoNumberedPoints(
-                  essayEval.understoodMteMessage || latestReport.narrativeReport.overallGrowthReflection
+                const understoodPoints = filterStudentFacingPoints(
+                  splitIntoNumberedPoints(
+                    essayEval.understoodMteMessage || latestReport.narrativeReport.overallGrowthReflection
+                  )
                 );
-                const comparisonPoints = splitIntoNumberedPoints(
-                  essayEval.comparisonSummary || essayEval.detailedEvaluation
+                const comparisonPoints = filterStudentFacingPoints(
+                  splitIntoNumberedPoints(
+                    essayEval.comparisonSummary || essayEval.detailedEvaluation
+                  )
                 );
-                const suggestionSteps = extractPlainSuggestionSteps(
-                  essayArea?.howToImprove || essayArea?.practicalAction
+                const suggestionSteps = filterStudentFacingPoints(
+                  extractPlainSuggestionSteps(
+                    essayArea?.howToImprove || essayArea?.practicalAction
+                  )
                 );
 
                 return (
@@ -1060,59 +1024,26 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                       )}
                     </div>
 
-                    {(suggestionSteps.length > 0 || essayArea?.whatNeedsImprovement) && (
+                    {suggestionSteps.length > 0 && (
                       <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                         <p className="text-xs font-semibold text-[#0F5C4D] dark:text-teal-400">
-                          Structured Suggestions (One by One)
+                          Suggestions for Your Essay
                         </p>
-                        {essayArea?.whatNeedsImprovement && (
-                          <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
-                            {stripMarkdownTokens(essayArea.whatNeedsImprovement)}
-                          </p>
-                        )}
-                        {suggestionSteps.length > 0 && (
-                          <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                            {suggestionSteps.map((step, idx) => (
-                              <li key={idx} className="flex items-start gap-2.5">
-                                <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
-                                  {idx + 1}.
-                                </span>
-                                <span>{step}</span>
-                              </li>
-                            ))}
-                          </ol>
-                        )}
+                        <ol className="space-y-2 text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                          {suggestionSteps.map((step, idx) => (
+                            <li key={idx} className="flex items-start gap-2.5">
+                              <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
+                                {idx + 1}.
+                              </span>
+                              <span>{step}</span>
+                            </li>
+                          ))}
+                        </ol>
                       </div>
                     )}
                   </div>
                 );
               })()}
-
-              {/* Simple Score Cards */}
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                {[
-                  latestReport.structuredAnalysis.academicDevelopment,
-                  latestReport.structuredAnalysis.intellectualDevelopment,
-                  latestReport.structuredAnalysis.communicationAndSocial,
-                  latestReport.structuredAnalysis.personalDevelopment,
-                  latestReport.structuredAnalysis.readingAndKnowledge,
-                ].map((cat) => (
-                  <div
-                    key={cat.category}
-                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1"
-                  >
-                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      {cat.category}
-                    </p>
-                    <p className="font-mono text-lg font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                      {cat.scoreOutOf10}/10
-                    </p>
-                    <p className="text-[11px] text-[#0F5C4D] dark:text-teal-400">
-                      {cat.verdict === 'Insufficient historical evidence' ? 'First Month' : cat.verdict}
-                    </p>
-                  </div>
-                ))}
-              </div>
             </>
           )}
         </div>

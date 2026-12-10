@@ -379,6 +379,20 @@ export function splitIntoNumberedPoints(text?: string): string[] {
   return points.map((p) => p.replace(/^(?:\(\d+\)|\d+[.)]|[•-])\s*/, '').trim()).filter(Boolean);
 }
 
+export function filterStudentFacingPoints(points: string[]): string[] {
+  const hiddenPatterns = [
+    /zero scoring impact/i,
+    /treated strictly with dignity/i,
+    /insufficient historical evidence/i,
+    /will be compared against this essay id automatically/i,
+    /please remember:/i,
+    /thank you for putting genuine heart/i,
+    /keep your natural,?\s*honest storytelling/i,
+    /read your essay aloud once/i,
+  ];
+  return points.filter((p) => !hiddenPatterns.some((rx) => rx.test(p)));
+}
+
 export function buildLiveEssaySuggestions(params: {
   topic: string;
   booksReferenced: string;
@@ -397,6 +411,12 @@ export function buildLiveEssaySuggestions(params: {
     .map((s) => s.trim())
     .filter(Boolean);
   const longSent = sentences.find((s) => countWords(s) > 32);
+  const firstSent = sentences[0]
+    ? stripMarkdownTokens(sentences[0]).slice(0, 85).replace(/\s+\S*$/, '')
+    : '';
+  const lastSent = sentences.length > 1
+    ? stripMarkdownTokens(sentences[sentences.length - 1]).slice(0, 85).replace(/\s+\S*$/, '')
+    : '';
   const lower = spacedContent.toLowerCase();
   const vagueHit = ['a lot of', 'lots of', 'very good', 'very nice', 'things like that', 'many things'].find((p) =>
     lower.includes(p)
@@ -404,62 +424,62 @@ export function buildLiveEssaySuggestions(params: {
   const checks = evaluateEssayReadiness(params);
   const readingCheck = checks.find((c) => c.id === 'reading');
   const reasoningCheck = checks.find((c) => c.id === 'reasoning');
-  const readingTitle = params.readingTitles[0] || params.booksReferenced || 'your book or video';
-  const topicLabel = params.topic.trim() || 'your chosen topic';
+  const readingTitle = stripMarkdownTokens(params.readingTitles[0] || params.booksReferenced || 'your book or video');
+  const topicLabel = stripMarkdownTokens(params.topic.trim()) || 'your chosen topic';
 
   if (words < 40) {
     return {
       headline: 'Start with a natural opening hook',
-      primarySuggestion: `Write 2–3 simple lines about why "${topicLabel}" matters to you.`,
+      primarySuggestion: `Write 2–3 lines explaining why "${topicLabel}" matters in your month.`,
       secondarySuggestion:
-        'Strategy: (1) Explain why this topic matters to you. (2) Tell 1 real story from your week. (3) Add 1 lesson from your book/video. (4) End with 1 habit for next month.',
+        `Strategy: (1) Open with why "${topicLabel}" mattered to you this month. (2) Tell 1 real moment from your week. (3) Add 1 lesson from "${readingTitle}". (4) End with 1 habit for next month.`,
     };
   }
 
   if (paragraphs.length < 2 || words < 140) {
     return {
       headline: 'Break your essay into 3–4 short paragraphs',
-      primarySuggestion: `Your ${words}-word draft on "${topicLabel}" will read much better in 3–4 short paragraphs.`,
+      primarySuggestion: `Split your ${words}-word draft on "${topicLabel}" into 3–4 clear paragraphs.`,
       secondarySuggestion: !readingCheck?.passed
-        ? `Strategy: (1) Press Enter between ideas. (2) Add one real example ("For example, this month I..."). (3) Mention one lesson from "${readingTitle}".`
-        : 'Strategy: (1) Keep one idea per paragraph. (2) Add a real moment from your week. (3) End with one habit for next month.',
+        ? `Strategy: (1) Right after "${firstSent || topicLabel}", press Enter to start a new paragraph with 1 real incident. (2) Connect 1 lesson from "${readingTitle}" to "${topicLabel}". (3) End with 1 clear habit for next month.`
+        : `Strategy: (1) Keep "${firstSent || topicLabel}" as paragraph 1. (2) Add 1 real example ("For example, this month I...") in paragraph 2. (3) End with 1 concrete habit for next month.`,
     };
   }
 
   if (!readingCheck?.passed) {
     return {
       headline: 'Connect your reading inside the essay',
-      primarySuggestion: `Mention one simple lesson from "${readingTitle}" inside your essay.`,
-      secondarySuggestion: `Strategy: (1) Pick 1 idea from "${readingTitle}". (2) Write it in your own words in a middle paragraph. (3) Add 1 line on how it helped you.`,
+      primarySuggestion: `Connect 1 lesson from "${readingTitle}" directly to "${topicLabel}".`,
+      secondarySuggestion: `Strategy: (1) Pick 1 clear idea from "${readingTitle}". (2) Write 2 lines showing how it relates to "${topicLabel}". (3) Add 1 action you tried because of "${readingTitle}".`,
     };
   }
 
   if (!reasoningCheck?.passed) {
     return {
       headline: 'Explain "why" with a real example',
-      primarySuggestion: `Add simple words like "because", "for example", or "however" to explain why "${topicLabel}" mattered to you.`,
+      primarySuggestion: `Explain why "${topicLabel}" mattered using "because" or "for example".`,
       secondarySuggestion: longSent
-        ? 'Strategy: (1) Add "because..." after your main point. (2) Break any long sentence into two short lines. (3) End with 1 clear lesson.'
-        : 'Strategy: (1) Add "For example, this month I..." to share one real story. (2) Add one honest challenge you faced. (3) End with one next-month step.',
+        ? `Strategy: (1) Right after "${firstSent}", add "because..." to explain your reason. (2) Break "${stripMarkdownTokens(longSent).slice(0, 70)}..." into two short sentences. (3) End with 1 next-month step.`
+        : `Strategy: (1) Right after "${firstSent}", add 1 real "For example, this month I..." story. (2) Mention 1 honest difficulty you faced. (3) End with 1 clear lesson.`,
     };
   }
 
   if (longSent) {
     return {
       headline: 'Make long sentences shorter',
-      primarySuggestion: `One sentence in "${topicLabel}" is very long — splitting it into two short lines makes it much easier to read.`,
+      primarySuggestion: `Split your longest sentence in "${topicLabel}" into two shorter lines.`,
       secondarySuggestion: !params.writtenInOwnWords
-        ? 'Strategy: (1) Read your essay once aloud. (2) Split long sentences into two short lines. (3) Tick the own-words box below.'
-        : 'Strategy: (1) Read your essay once aloud. (2) Split the longest sentence into two short lines. (3) Make sure your ending gives one clear message.',
+        ? `Strategy: (1) Break "${stripMarkdownTokens(longSent).slice(0, 75)}..." into two shorter sentences. (2) Link your ending ("${lastSent || topicLabel}") back to 1 next-month habit. (3) Tick the own-words box below.`
+        : `Strategy: (1) Break "${stripMarkdownTokens(longSent).slice(0, 75)}..." into two shorter sentences. (2) Keep your ending ("${lastSent || topicLabel}") tied to 1 concrete action for next month.`,
     };
   }
 
   if (vagueHit) {
     return {
       headline: 'Use specific details from your week',
-      primarySuggestion: `Replace "${vagueHit}" with one exact detail or moment from your week.`,
+      primarySuggestion: `Replace "${vagueHit}" in "${topicLabel}" with one exact detail from your month.`,
       secondarySuggestion:
-        'Strategy: (1) Swap general phrases for one real example you experienced. (2) Read your ending once aloud.',
+        `Strategy: (1) Swap "${vagueHit}" for 1 real incident or number from your week. (2) Check that your ending ("${lastSent || topicLabel}") states 1 next-month action.`,
     };
   }
 
@@ -467,8 +487,8 @@ export function buildLiveEssaySuggestions(params: {
     headline: 'Clear, thoughtful essay ready to submit',
     primarySuggestion: `Your essay on "${topicLabel}" reads clearly and connects nicely with "${readingTitle}".`,
     secondarySuggestion: !params.writtenInOwnWords
-      ? 'Strategy: (1) Review your final takeaway line. (2) Tick the own-words box below to submit.'
-      : 'Strategy: (1) Keep your clear personal voice. (2) Optionally add one short "Some people feel..., yet I noticed..." thought before your ending.',
+      ? `Strategy: (1) Review your ending ("${lastSent || topicLabel}") to make sure it includes 1 next-month step. (2) Tick the own-words box below to submit.`
+      : `Strategy: (1) Right after "${firstSent || topicLabel}", confirm your example feels specific to this month. (2) Optionally add 1 "At first..., yet I noticed..." contrast line before "${lastSent || 'your ending'}".`,
   };
 }
 

@@ -22,6 +22,7 @@ import {
   evaluateCompletedSections,
   evaluateEssayReadiness,
   extractPlainSuggestionSteps,
+  filterStudentFacingPoints,
   formatSubmissionStatus,
   generateUniqueEssayId,
   getLiveCyclePreset,
@@ -1002,6 +1003,9 @@ describe('Guruji Education Foundation — MTE & Validation Tests', () => {
     expect(steps.length).toBeGreaterThanOrEqual(2);
     expect(steps[0]).not.toMatch(/^Strategy/i);
     expect(steps.join(' ')).not.toContain('**');
+    expect(steps.join(' ')).toContain('My Journey');
+    expect(steps.join(' ')).toContain('Shyamchi Aai');
+    expect(evalDetail.comparisonSummary).not.toContain('automatically');
 
     const evalPoints = splitIntoNumberedPoints(evalDetail.detailedEvaluation);
     expect(evalPoints.length).toBeGreaterThanOrEqual(3);
@@ -1010,11 +1014,12 @@ describe('Guruji Education Foundation — MTE & Validation Tests', () => {
     const understoodPoints = splitIntoNumberedPoints(evalDetail.understoodMteMessage);
     expect(understoodPoints.length).toBeGreaterThanOrEqual(2);
 
-    const legacyParagraphPoints = splitIntoNumberedPoints(
-      'Dear Prathmesh, thank you for your MTE. Looking across your 2 subjects (averaging 8.5/10), you did well. Keep practicing daily.'
-    );
-    expect(legacyParagraphPoints).toHaveLength(3);
-    expect(legacyParagraphPoints[1]).toContain('8.5/10');
+    const filtered = filterStudentFacingPoints([
+      'You focused on My Journey.',
+      'Note: Financial and difficulty details shared in Sections 3 & 4 have zero scoring impact.',
+      'Your next MTE essay will be compared against this Essay ID automatically.',
+    ]);
+    expect(filtered).toEqual(['You focused on My Journey.']);
   });
 });
 

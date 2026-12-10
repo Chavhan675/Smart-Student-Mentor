@@ -3,10 +3,10 @@ import { FileSpreadsheet, MessageSquare, Printer, RefreshCw, Send, X } from 'luc
 import { exportSubmissionToExcel } from '../lib/excel-export.ts';
 import {
   extractPlainSuggestionSteps,
+  filterStudentFacingPoints,
   formatSubmissionStatus,
   generateUniqueEssayId,
   splitIntoNumberedPoints,
-  stripMarkdownTokens,
 } from '../lib/mte-utils.ts';
 import { postMteMessage } from '../lib/firestore-service.ts';
 import { mteMessageSchema } from '../lib/validation.ts';
@@ -187,7 +187,7 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
             </button>
           </div>
 
-          {activeTab === 'ai' && sortedAi.length > 0 && (
+          {activeTab === 'ai' && sortedAi.length > 0 && currentUser?.role !== 'student' && (
             <div className="flex items-center gap-3">
               <label className="text-xs text-slate-500 dark:text-slate-400">Report Version</label>
               <select
@@ -280,25 +280,28 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                       });
                     const prevEssayId = essayEval.previousEssayId || null;
                     const delta = essayEval.scoreDeltaFromPrevious;
-                    const understoodPoints = splitIntoNumberedPoints(
-                      essayEval.understoodMteMessage ||
-                        currentAi.narrativeReport.overallGrowthReflection
+                    const understoodPoints = filterStudentFacingPoints(
+                      splitIntoNumberedPoints(
+                        essayEval.understoodMteMessage ||
+                          currentAi.narrativeReport.overallGrowthReflection
+                      )
                     );
-                    const comparisonPoints = splitIntoNumberedPoints(
-                      essayEval.comparisonSummary ||
-                        currentAi.narrativeReport.comparisonWithPreviousMte
+                    const comparisonPoints = filterStudentFacingPoints(
+                      splitIntoNumberedPoints(
+                        essayEval.comparisonSummary ||
+                          currentAi.narrativeReport.comparisonWithPreviousMte
+                      )
                     );
                     const essayArea =
                       currentAi.structuredAnalysis.improvementAreas.find((a) =>
                         a.areaTitle.toLowerCase().includes('essay')
                       ) || currentAi.structuredAnalysis.improvementAreas[0];
-                    const feedbackPoints = [
-                      ...splitIntoNumberedPoints(essayEval.detailedEvaluation),
-                      ...splitIntoNumberedPoints(essayEval.bookLearningIntegration),
-                    ];
-                    const suggestionSteps = extractPlainSuggestionSteps(
-                      essayArea?.howToImprove || essayArea?.practicalAction
+                    const suggestionSteps = filterStudentFacingPoints(
+                      extractPlainSuggestionSteps(
+                        essayArea?.howToImprove || essayArea?.practicalAction
+                      )
                     );
+                    const isStudentViewer = !currentUser || currentUser.role === 'student';
 
                     return (
                       <>
@@ -425,95 +428,72 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                           )}
                         </section>
 
-                        {/* 3. Clear Essay Feedback & Structured Suggestions */}
-                        <section className="p-6 border border-slate-200 dark:border-slate-800 rounded-xl space-y-4">
-                          <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-                            Essay Feedback &amp; Suggestions
-                          </h3>
-                          <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                            {feedbackPoints.map((point, idx) => (
-                              <li key={idx} className="flex items-start gap-2.5">
-                                <span className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400 pt-0.5 shrink-0">
-                                  {idx + 1}.
-                                </span>
-                                <span>{point}</span>
-                              </li>
-                            ))}
-                          </ol>
-                          {(suggestionSteps.length > 0 || essayArea?.whatNeedsImprovement) && (
-                            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-                              <p className="text-xs font-semibold text-[#0F5C4D] dark:text-teal-400">
-                                Structured Suggestions (One by One)
-                              </p>
-                              {essayArea?.whatNeedsImprovement && (
-                                <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
-                                  {stripMarkdownTokens(essayArea.whatNeedsImprovement)}
-                                </p>
-                              )}
-                              {suggestionSteps.length > 0 && (
-                                <ol className="space-y-2 text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
-                                  {suggestionSteps.map((step, idx) => (
-                                    <li key={idx} className="flex items-start gap-2.5">
-                                      <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
-                                        {idx + 1}.
-                                      </span>
-                                      <span>{step}</span>
-                                    </li>
-                                  ))}
-                                </ol>
-                              )}
-                            </div>
-                          )}
-                        </section>
+                        {/* 3. Direct Essay-Related Suggestions */}
+                        {suggestionSteps.length > 0 && (
+                          <section className="p-6 border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
+                            <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
+                              Suggestions for Your Essay
+                            </h3>
+                            <ol className="space-y-2.5 text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                              {suggestionSteps.map((step, idx) => (
+                                <li key={idx} className="flex items-start gap-2.5">
+                                  <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
+                                    {idx + 1}.
+                                  </span>
+                                  <span>{step}</span>
+                                </li>
+                              ))}
+                            </ol>
+                          </section>
+                        )}
 
-                        {/* 4. Scores at a Glance */}
-                        <section className="space-y-3">
-                          <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                            Scores at a Glance
-                          </h3>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-                            {[
-                              {
-                                label: 'Essay',
-                                score: essayEval.overallEssayScore,
-                                status: prevEssayId && typeof delta === 'number'
-                                  ? delta > 0
-                                    ? `+${delta}`
-                                    : delta === 0
-                                    ? 'Steady'
-                                    : String(delta)
-                                  : 'First Essay',
-                              },
-                              ...[
-                                { label: 'Academic', cat: currentAi.structuredAnalysis.academicDevelopment },
-                                { label: 'Thinking', cat: currentAi.structuredAnalysis.intellectualDevelopment },
-                                { label: 'Communication', cat: currentAi.structuredAnalysis.communicationAndSocial },
-                                { label: 'Habits', cat: currentAi.structuredAnalysis.personalDevelopment },
-                                { label: 'Reading', cat: currentAi.structuredAnalysis.readingAndKnowledge },
-                              ].map(({ label, cat }) => ({
-                                label,
-                                score: cat.scoreOutOf10,
-                                status:
-                                  cat.verdict === 'Insufficient historical evidence'
-                                    ? 'First Month'
-                                    : cat.verdict,
-                              })),
-                            ].map((item) => (
-                              <div
-                                key={item.label}
-                                className="p-3.5 border border-slate-200 dark:border-slate-800 rounded-lg space-y-1"
-                              >
-                                <p className="text-xs text-slate-500 dark:text-slate-400">{item.label}</p>
-                                <p className="font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                                  {item.score}/10
-                                </p>
-                                <p className="text-[11px] text-[#0F5C4D] dark:text-teal-400 truncate">
-                                  {item.status}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        </section>
+                        {/* 4. Backend Category Scores (visible to Mentors / Admins only) */}
+                        {!isStudentViewer && (
+                          <section className="space-y-3">
+                            <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                              Holistic Category Scores
+                            </h3>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+                              {[
+                                {
+                                  label: 'Essay',
+                                  score: essayEval.overallEssayScore,
+                                  status: prevEssayId && typeof delta === 'number'
+                                    ? delta > 0
+                                      ? `+${delta}`
+                                      : delta === 0
+                                      ? 'Steady'
+                                      : String(delta)
+                                    : 'First Essay',
+                                },
+                                ...[
+                                  { label: 'Academic', cat: currentAi.structuredAnalysis.academicDevelopment },
+                                  { label: 'Thinking', cat: currentAi.structuredAnalysis.intellectualDevelopment },
+                                  { label: 'Communication', cat: currentAi.structuredAnalysis.communicationAndSocial },
+                                  { label: 'Habits', cat: currentAi.structuredAnalysis.personalDevelopment },
+                                  { label: 'Reading', cat: currentAi.structuredAnalysis.readingAndKnowledge },
+                                ].map(({ label, cat }) => ({
+                                  label,
+                                  score: cat.scoreOutOf10,
+                                  status: cat.verdict,
+                                })),
+                              ].map((item) => (
+                                <div
+                                  key={item.label}
+                                  className="p-3.5 border border-slate-200 dark:border-slate-800 rounded-lg space-y-1"
+                                >
+                                  <p className="text-xs text-slate-500 dark:text-slate-400">{item.label}</p>
+                                  <p className="font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                                    {item.score}/10
+                                  </p>
+                                  <p className="text-[11px] text-[#0F5C4D] dark:text-teal-400 truncate">
+                                    {item.status}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          </section>
+                        )}
                       </>
                     );
                   })()}

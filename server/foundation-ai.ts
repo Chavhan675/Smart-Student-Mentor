@@ -439,12 +439,12 @@ export function generateBuiltInMteReport(input: FoundationAiInput): {
             : ''
         }. ${
           essayComparisonHighlights.length > 0
-            ? `Improvements noticed: ${humanJoin(essayComparisonHighlights)}.`
+            ? `Improvements: ${humanJoin(essayComparisonHighlights)}.`
             : scoreDeltaFromPrevious !== null && scoreDeltaFromPrevious < 0
-            ? 'Your previous essay had slightly fuller detail—expand your example and ending next time.'
-            : 'You maintained steady essay quality from your previous submission.'
+            ? 'Your previous essay had slightly fuller detail — add 1 clear example and closing step next time.'
+            : 'Steady essay quality compared with your previous submission.'
         }`
-      : `First essay recorded (${currentEssayId}) on "${essayTopic}" (${essayAnalysis.wordCount} words, ${essayAnalysis.scores.overallEssayScore}/10). Your next MTE essay will be compared against this Essay ID automatically.`;
+      : `First essay recorded (${currentEssayId}) on "${essayTopic}" (${essayAnalysis.wordCount} words, ${essayAnalysis.scores.overallEssayScore}/10).`;
 
   const prevReadingCompleted = prevSub
     ? [

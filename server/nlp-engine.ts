@@ -26,6 +26,7 @@ export interface NlpTextAnalysis {
   salientKeyphrases: string[];
   longSentences: string[];
   repeatedOpenersCount: number;
+  repeatedOpenerWord: string;
   standoutSentence: string;
   vagueFillersFound: string[];
   passiveCueCount: number;
@@ -43,6 +44,7 @@ export interface EssayNlpDiagnostics extends NlpTextAnalysis {
   conclusionQuality: number;
   overallEssayScore: number;
   matchedTopicStems: string[];
+  missingTopicWords: string[];
   matchedBookStems: string[];
   hasBookReferenceInEssay: boolean;
   hasExplicitConclusion: boolean;
@@ -651,13 +653,18 @@ export function analyzeHumanText(rawText: string, topicHint = ''): NlpTextAnalys
   const longSentences = sentences.filter((s) => tokenizeText(s).length > 32);
 
   let repeatedOpenersCount = 0;
+  const repeatedOpenerCounts = new Map<string, number>();
   for (let i = 1; i < sentences.length; i++) {
     const prevFirst = tokenizeText(sentences[i - 1])[0];
     const currFirst = tokenizeText(sentences[i])[0];
     if (prevFirst && currFirst && prevFirst === currFirst) {
       repeatedOpenersCount++;
+      repeatedOpenerCounts.set(currFirst, (repeatedOpenerCounts.get(currFirst) || 0) + 1);
     }
   }
+  const topRepeatedOpener = Array.from(repeatedOpenerCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  const repeatedOpenerWord =
+    topRepeatedOpener === 'i' ? 'I' : topRepeatedOpener ? topRepeatedOpener.charAt(0).toUpperCase() + topRepeatedOpener.slice(1) : '';
 
   const topicStems = tokenizeText(topicHint)
     .filter((w) => w.length >= 3 && !STOP_WORDS.has(w))
@@ -711,6 +718,7 @@ export function analyzeHumanText(rawText: string, topicHint = ''): NlpTextAnalys
     salientKeyphrases,
     longSentences,
     repeatedOpenersCount,
+    repeatedOpenerWord,
     standoutSentence,
     vagueFillersFound,
     passiveCueCount,
@@ -734,6 +742,9 @@ export function analyzeEssayWithNlp(params: {
   const topicTokens = tokenizeText(topic).filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
   const topicStems = Array.from(new Set(topicTokens.map(stemWord)));
   const matchedTopicStems = topicStems.filter((st) => matchesStemFuzzy(st, nlp.uniqueStems));
+  const missingTopicWords = Array.from(
+    new Set(topicTokens.filter((tok) => !matchesStemFuzzy(stemWord(tok), nlp.uniqueStems)))
+  );
   const topicCoverage =
     topicStems.length > 0 ? matchedTopicStems.length / topicStems.length : 0.72;
 
@@ -877,6 +888,7 @@ export function analyzeEssayWithNlp(params: {
     conclusionQuality,
     overallEssayScore,
     matchedTopicStems,
+    missingTopicWords,
     matchedBookStems,
     hasBookReferenceInEssay,
     hasExplicitConclusion,
@@ -1079,22 +1091,22 @@ export function understandFullMteMessage(params: {
   }
 
   const mtePoints: string[] = [];
-  if (strongestSub && weakestSub && strongestSub.subjectName !== weakestSub.subjectName) {
+  if (weakestSub && strongestSub && strongestSub.subjectName !== weakestSub.subjectName) {
     mtePoints.push(
-      `confident in ${strongestSub.subjectName} (${strongestSub.selfAssessment}/10) and improving ${weakestSub.subjectName} (${weakestSub.selfAssessment}/10)`
+      `confident in ${strongestSub.subjectName} and working to strengthen ${weakestSub.subjectName}`
     );
   } else if (strongestSub) {
-    mtePoints.push(`focusing on ${strongestSub.subjectName} (${strongestSub.selfAssessment}/10)`);
+    mtePoints.push(`focusing on ${strongestSub.subjectName}`);
   }
   if (params.projectTitle && params.projectProgress) {
-    mtePoints.push(`working on "${cleanReadableText(params.projectTitle)}"`);
+    mtePoints.push(`building "${cleanReadableText(params.projectTitle)}"`);
   }
   if (params.difficultiesText.trim().length >= 6) {
-    mtePoints.push(`shared real challenges honestly for mentor support`);
+    mtePoints.push(`sharing real challenges openly for guidance`);
   }
 
   if (mtePoints.length > 0) {
-    lines.push(`${lines.length + 1}. Studies & Activities: You are ${humanJoin(mtePoints)}.`);
+    lines.push(`${lines.length + 1}. Focus in This MTE: You are ${humanJoin(mtePoints)}.`);
   }
   if (params.comingGoalTitle) {
     lines.push(`${lines.length + 1}. Next Month Goal: "${cleanReadableText(params.comingGoalTitle)}".`);
@@ -1114,66 +1126,95 @@ export function buildEssayNlpSuggestions(params: {
   topEssayRecommendations: string[];
 } {
   const { essayTopic, booksReferenced, readingTitles, diag } = params;
+  const cleanTopic = cleanReadableText(essayTopic || 'your essay topic');
   const firstName = params.studentFirstName || 'You';
-  const readingAnchor = readingTitles[0] || booksReferenced || 'the book or video you read';
+  const readingAnchor = cleanReadableText(
+    readingTitles[0] || booksReferenced || 'the book or video you selected'
+  );
   const discourseCount =
     diag.causalMatches.length + diag.contrastMatches.length + diag.exampleMatches.length;
+  const anchorLine = diag.standoutSentence || diag.openingSentence;
+  const focusPhrase = diag.salientKeyphrases[0] || cleanTopic;
 
-  let focusTitle = `Simple Steps for Your Next Essay`;
-  let whatNeedsImprovement = '';
-  let howToImprove = '';
-  let practicalAction = '';
-  let howSuccessMeasured = '';
+  const steps: string[] = [];
 
-  if (diag.wordCount < 160 || diag.paragraphCount < 2) {
-    focusTitle = `Essay Tip: Add One Real Example & 3–4 Short Paragraphs`;
-    whatNeedsImprovement = `Your essay is short (${pluralize(diag.wordCount, 'word')}), so adding one real story from your month will make your message clearer.`;
-    howToImprove = `Strategy: (1) Keep your opening paragraph about why "${essayTopic}" matters to you. (2) Add a second paragraph telling one real moment from your week ("For example, this month I..."). (3) Add 2 lines connecting "${readingAnchor}". (4) End with one habit for next month.`;
-    practicalAction = `Write 3–4 short paragraphs (around 200 words) with one real story from your week.`;
-    howSuccessMeasured = 'Your next essay has 3–4 paragraphs and one clear real-life example.';
-  } else if (!diag.hasBookReferenceInEssay) {
-    focusTitle = `Essay Tip: Connect Your Reading Inside the Essay`;
-    whatNeedsImprovement = `Your thoughts are sincere, and mentioning one lesson from "${readingAnchor}" inside your essay will make it even stronger.`;
-    howToImprove = `Strategy: (1) Pick one simple lesson from "${readingAnchor}". (2) Write it in your own words in the middle of your essay. (3) Explain in one line how you used that idea this month.`;
-    practicalAction = `Mention one real lesson from "${readingAnchor}" inside your next essay.`;
-    howSuccessMeasured = 'Your essay connects your own experience with one lesson from your reading.';
-  } else if (discourseCount < 3 || diag.contrastMatches.length === 0) {
-    focusTitle = `Essay Tip: Explain "Why" With Simple Examples`;
-    whatNeedsImprovement = `You shared good ideas — adding simple words like "because", "for example", or "however" will help readers follow your story easily.`;
-    howToImprove = `Strategy: (1) After your main point, write "This happened because..." to explain why. (2) Add one "For example..." moment from your college or hostel week. (3) Share one real challenge you faced and how you handled it.`;
-    practicalAction = `Add one "because..." reason and one "for example..." moment after your main points.`;
-    howSuccessMeasured = 'Every main point includes a clear reason and a real-life example.';
-  } else if (diag.longSentences.length > 0 || diag.vagueFillersFound.length >= 2 || !diag.hasExplicitConclusion) {
-    focusTitle = `Essay Tip: Keep Sentences Short & End Clearly`;
-    whatNeedsImprovement =
-      diag.longSentences.length > 0
-        ? `Your ideas are strong, and splitting very long sentences into shorter ones will make your essay much easier to read.`
-        : diag.vagueFillersFound.length >= 2
-        ? `Replacing general phrases like "${diag.vagueFillersFound[0]}" with one specific detail from your week will make your writing sharper.`
-        : `Your middle story is clear — adding a 2-line ending will leave a stronger final message.`;
-    howToImprove =
-      diag.longSentences.length > 0
-        ? `Strategy: (1) Read your essay aloud once. (2) Split any sentence that feels too long into two short sentences. (3) End with one clear habit you will practice next month.`
-        : `Strategy: (1) Replace general words with one real example or number from your week. (2) End with two clear lines: what you learned and what you will do next month.`;
-    practicalAction =
-      diag.longSentences.length > 0
-        ? `Read your draft once and split long sentences into short, clear lines.`
-        : `Use specific details from your week and end with one clear lesson.`;
-    howSuccessMeasured = 'Every sentence reads cleanly and ends with a clear takeaway.';
-  } else {
-    focusTitle = `Essay Tip: Strong Writing — One Small Way to Grow`;
-    whatNeedsImprovement = `Your essay on "${essayTopic}" already reads clearly and connects nicely with "${readingAnchor}".`;
-    howToImprove = `Strategy: (1) Keep your natural, honest storytelling style. (2) Before your conclusion, add 1–2 lines about a different viewpoint (for example: "Some people give up early, yet I noticed..."). (3) Close with one small step you will take next month.`;
-    practicalAction = `Keep your clear voice and add one short "Some people feel..., yet I noticed..." thought before your ending.`;
-    howSuccessMeasured = 'Your essay stays clear while showing both your view and another perspective.';
+  // 1. Specific content / paragraph / topic-focus suggestion tied to their exact essay
+  if (diag.wordCount < 140 || diag.paragraphCount < 2) {
+    steps.push(
+      anchorLine
+        ? `Right after you wrote "${anchorLine}", add 1 short paragraph giving a real example from your month linked to "${cleanTopic}".`
+        : `Break your ${pluralize(diag.wordCount, 'word')} on "${cleanTopic}" into 3 short paragraphs: how it started, 1 real incident from this month, and what changed for you.`
+    );
+  } else if (diag.missingTopicWords.length > 0) {
+    steps.push(
+      `Your essay talks about ${focusPhrase} — connect a middle paragraph directly back to "${diag.missingTopicWords.slice(0, 2).join(' and ')}" in "${cleanTopic}".`
+    );
+  } else if (anchorLine) {
+    steps.push(
+      `Your line "${anchorLine}" fits "${cleanTopic}" well — right after it, add 1 concrete detail showing how you practiced this in daily life.`
+    );
   }
+
+  // 2. Book / video connection tied to their exact Section 6 / Section 9 book
+  if (!diag.hasBookReferenceInEssay) {
+    steps.push(
+      `Add 2 lines in the middle connecting one real lesson from "${readingAnchor}" directly to "${cleanTopic}".`
+    );
+  } else {
+    steps.push(
+      `You mentioned "${readingAnchor}" inside "${cleanTopic}" — add 1 short line explaining the exact habit or decision you changed because of "${readingAnchor}".`
+    );
+  }
+
+  // 3. Specific reasoning, contrast, or vague-phrase upgrade from their actual text
+  if (diag.vagueFillersFound.length > 0) {
+    steps.push(
+      `Replace the general phrase "${diag.vagueFillersFound[0]}" with one exact example, number, or incident from your month.`
+    );
+  } else if (discourseCount < 3) {
+    steps.push(
+      diag.midPointSentence
+        ? `Right after "${diag.midPointSentence}", add "because..." or "for example..." to explain why that moment mattered.`
+        : `After your main point on "${cleanTopic}", write one "For example, this month I..." sentence to ground your idea.`
+    );
+  } else if (diag.contrastMatches.length === 0) {
+    steps.push(
+      `Show one real challenge inside "${cleanTopic}" using "At first it was hard because..., yet I noticed..." before your conclusion.`
+    );
+  }
+
+  // 4. Sentence flow, repeated opener, or ending suggestion tied directly to their draft
+  if (diag.longSentences.length > 0 && diag.longestSentenceSample) {
+    steps.push(
+      `Split this long line into two short sentences for easier reading: "${diag.longestSentenceSample}".`
+    );
+  } else if (diag.repeatedOpenerWord && diag.repeatedOpenersCount >= 2) {
+    steps.push(
+      `Several lines in "${cleanTopic}" start with "${diag.repeatedOpenerWord}" — rewrite 2 sentence openings (e.g., "After that, ..." or "Because of this, ...") for smoother flow.`
+    );
+  } else if (!diag.hasExplicitConclusion && diag.closingSentence) {
+    steps.push(
+      `Right after your closing line ("${diag.closingSentence}"), add 1 final line stating what next-month action you will take on "${cleanTopic}".`
+    );
+  } else if (diag.closingSentence && steps.length < 4) {
+    steps.push(
+      `After your ending ("${diag.closingSentence}"), add 1 short line naming the exact habit you will follow next month.`
+    );
+  }
+
+  const numberedSteps = steps.slice(0, 4);
+  const howToImprove = `Strategy: ${numberedSteps.map((step, i) => `(${i + 1}) ${step}`).join(' ')}`;
+  const practicalAction = numberedSteps[0] || `Add one specific real-life example to "${cleanTopic}".`;
+
+  const focusTitle = `Essay Suggestions for "${cleanTopic}"`;
+  const whatNeedsImprovement = `Apply these ${numberedSteps.length} steps inside "${cleanTopic}".`;
+  const howSuccessMeasured = `Suggestions applied directly inside "${cleanTopic}".`;
 
   const primaryEssayImprovementArea: ImprovementAreaDetail = {
     areaTitle: focusTitle,
-    whatStudentIsDoing: `${firstName} wrote ${pluralize(diag.wordCount, 'word')} on "${essayTopic}".`,
+    whatStudentIsDoing: `${firstName} wrote ${pluralize(diag.wordCount, 'word')} on "${cleanTopic}".`,
     whatNeedsImprovement,
-    whyItMatters:
-      'Simple, clear writing helps everyone understand your ideas easily.',
+    whyItMatters: 'Clear, specific connections make your essay stronger.',
     howToImprove,
     practicalAction,
     howSuccessMeasured,
@@ -1181,7 +1222,7 @@ export function buildEssayNlpSuggestions(params: {
 
   // ALWAYS put Essay-based suggestion FIRST at index 0 starting with "For your essay"
   const topEssayRecommendations: string[] = [
-    `For your essay ("${essayTopic}"): ${practicalAction} ${howToImprove}`,
+    `For your essay ("${cleanTopic}"): ${howToImprove}`,
   ];
 
   return {
