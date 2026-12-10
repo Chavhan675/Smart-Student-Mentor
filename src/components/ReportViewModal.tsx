@@ -5,6 +5,7 @@ import {
   extractPlainSuggestionSteps,
   formatSubmissionStatus,
   generateUniqueEssayId,
+  splitIntoNumberedPoints,
   stripMarkdownTokens,
 } from '../lib/mte-utils.ts';
 import { postMteMessage } from '../lib/firestore-service.ts';
@@ -279,11 +280,11 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                       });
                     const prevEssayId = essayEval.previousEssayId || null;
                     const delta = essayEval.scoreDeltaFromPrevious;
-                    const understoodText = stripMarkdownTokens(
+                    const understoodPoints = splitIntoNumberedPoints(
                       essayEval.understoodMteMessage ||
                         currentAi.narrativeReport.overallGrowthReflection
                     );
-                    const comparisonText = stripMarkdownTokens(
+                    const comparisonPoints = splitIntoNumberedPoints(
                       essayEval.comparisonSummary ||
                         currentAi.narrativeReport.comparisonWithPreviousMte
                     );
@@ -291,6 +292,10 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                       currentAi.structuredAnalysis.improvementAreas.find((a) =>
                         a.areaTitle.toLowerCase().includes('essay')
                       ) || currentAi.structuredAnalysis.improvementAreas[0];
+                    const feedbackPoints = [
+                      ...splitIntoNumberedPoints(essayEval.detailedEvaluation),
+                      ...splitIntoNumberedPoints(essayEval.bookLearningIntegration),
+                    ];
                     const suggestionSteps = extractPlainSuggestionSteps(
                       essayArea?.howToImprove || essayArea?.practicalAction
                     );
@@ -326,13 +331,20 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                         </div>
 
                         {/* 1. What We Understood From Your MTE */}
-                        <section className="p-6 bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl space-y-2.5">
+                        <section className="p-6 bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
                           <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
                             What You Shared in Your MTE
                           </h3>
-                          <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
-                            {understoodText}
-                          </p>
+                          <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                            {understoodPoints.map((point, idx) => (
+                              <li key={idx} className="flex items-start gap-2.5">
+                                <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
+                                  {idx + 1}.
+                                </span>
+                                <span>{point}</span>
+                              </li>
+                            ))}
+                          </ol>
                         </section>
 
                         {/* 2. Essay Comparison (Previous Essay ID vs Current Essay ID) */}
@@ -395,26 +407,43 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                             </div>
                           </div>
 
-                          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                            {comparisonText}
-                          </p>
+                          {comparisonPoints.length === 1 ? (
+                            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                              {comparisonPoints[0]}
+                            </p>
+                          ) : (
+                            <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                              {comparisonPoints.map((point, idx) => (
+                                <li key={idx} className="flex items-start gap-2.5">
+                                  <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
+                                    {idx + 1}.
+                                  </span>
+                                  <span>{point}</span>
+                                </li>
+                              ))}
+                            </ol>
+                          )}
                         </section>
 
-                        {/* 3. Clear Essay Feedback & Easy Steps */}
-                        <section className="p-6 border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
+                        {/* 3. Clear Essay Feedback & Structured Suggestions */}
+                        <section className="p-6 border border-slate-200 dark:border-slate-800 rounded-xl space-y-4">
                           <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
                             Essay Feedback &amp; Suggestions
                           </h3>
-                          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                            {stripMarkdownTokens(essayEval.detailedEvaluation)}
-                          </p>
-                          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            {stripMarkdownTokens(essayEval.bookLearningIntegration)}
-                          </p>
+                          <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                            {feedbackPoints.map((point, idx) => (
+                              <li key={idx} className="flex items-start gap-2.5">
+                                <span className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400 pt-0.5 shrink-0">
+                                  {idx + 1}.
+                                </span>
+                                <span>{point}</span>
+                              </li>
+                            ))}
+                          </ol>
                           {(suggestionSteps.length > 0 || essayArea?.whatNeedsImprovement) && (
-                            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                               <p className="text-xs font-semibold text-[#0F5C4D] dark:text-teal-400">
-                                Easy Steps for Your Next Essay
+                                Structured Suggestions (One by One)
                               </p>
                               {essayArea?.whatNeedsImprovement && (
                                 <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
@@ -422,9 +451,14 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                                 </p>
                               )}
                               {suggestionSteps.length > 0 && (
-                                <ol className="list-decimal pl-5 space-y-1 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                                <ol className="space-y-2 text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
                                   {suggestionSteps.map((step, idx) => (
-                                    <li key={idx}>{step}</li>
+                                    <li key={idx} className="flex items-start gap-2.5">
+                                      <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
+                                        {idx + 1}.
+                                      </span>
+                                      <span>{step}</span>
+                                    </li>
                                   ))}
                                 </ol>
                               )}

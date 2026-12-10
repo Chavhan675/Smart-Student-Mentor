@@ -26,6 +26,7 @@ import {
   generateUniqueEssayId,
   getLiveCyclePreset,
   MTE_MISSIONS,
+  splitIntoNumberedPoints,
 } from '../src/lib/mte-utils.ts';
 
 describe('Guruji Education Foundation — MTE & Validation Tests', () => {
@@ -1001,6 +1002,19 @@ describe('Guruji Education Foundation — MTE & Validation Tests', () => {
     expect(steps.length).toBeGreaterThanOrEqual(2);
     expect(steps[0]).not.toMatch(/^Strategy/i);
     expect(steps.join(' ')).not.toContain('**');
+
+    const evalPoints = splitIntoNumberedPoints(evalDetail.detailedEvaluation);
+    expect(evalPoints.length).toBeGreaterThanOrEqual(3);
+    expect(evalPoints[0]).not.toMatch(/^1\.\s/);
+
+    const understoodPoints = splitIntoNumberedPoints(evalDetail.understoodMteMessage);
+    expect(understoodPoints.length).toBeGreaterThanOrEqual(2);
+
+    const legacyParagraphPoints = splitIntoNumberedPoints(
+      'Dear Prathmesh, thank you for your MTE. Looking across your 2 subjects (averaging 8.5/10), you did well. Keep practicing daily.'
+    );
+    expect(legacyParagraphPoints).toHaveLength(3);
+    expect(legacyParagraphPoints[1]).toContain('8.5/10');
   });
 });
 

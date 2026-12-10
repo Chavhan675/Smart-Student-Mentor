@@ -20,6 +20,7 @@ import {
   formatSubmissionStatus,
   generateUniqueEssayId,
   getLiveCyclePreset,
+  splitIntoNumberedPoints,
   stripMarkdownTokens,
 } from '../lib/mte-utils.ts';
 import { studentRegistrationSchema } from '../lib/validation.ts';
@@ -242,6 +243,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       ].join(' ');
       const isLegacyReport =
         !evalData?.understoodMteMessage ||
+        !/^1\.\s/.test(evalData.understoodMteMessage.trim()) ||
         /\*\*|Goal check:|Strategy to improve:|blends clear personal voice/i.test(legacyText);
       return isLegacyReport;
     });
@@ -522,9 +524,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                     </div>
 
                     {/* What You Shared & Easy Next Steps */}
-                    <div className="pb-4 border-b border-slate-200 dark:border-slate-800 space-y-2">
+                    <div className="pb-4 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
                       <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        Essay Comparison &amp; Easy Steps
+                        Essay Comparison &amp; Structured Suggestions
                       </p>
                       <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
                         {stripMarkdownTokens(
@@ -542,9 +544,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                         );
                         if (steps.length === 0) return null;
                         return (
-                          <ol className="list-decimal pl-4 space-y-1 text-xs text-[#0F5C4D] dark:text-teal-400 leading-relaxed">
-                            {steps.slice(0, 3).map((step, idx) => (
-                              <li key={idx}>{step}</li>
+                          <ol className="space-y-1.5 text-xs text-[#0F5C4D] dark:text-teal-400 leading-relaxed">
+                            {steps.map((step, idx) => (
+                              <li key={idx} className="flex items-start gap-2">
+                                <span className="font-mono font-semibold shrink-0">{idx + 1}.</span>
+                                <span>{step}</span>
+                              </li>
                             ))}
                           </ol>
                         );
@@ -986,6 +991,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                   latestReport.structuredAnalysis.improvementAreas.find((a) =>
                     a.areaTitle.toLowerCase().includes('essay')
                   ) || latestReport.structuredAnalysis.improvementAreas[0];
+                const understoodPoints = splitIntoNumberedPoints(
+                  essayEval.understoodMteMessage || latestReport.narrativeReport.overallGrowthReflection
+                );
+                const comparisonPoints = splitIntoNumberedPoints(
+                  essayEval.comparisonSummary || essayEval.detailedEvaluation
+                );
                 const suggestionSteps = extractPlainSuggestionSteps(
                   essayArea?.howToImprove || essayArea?.practicalAction
                 );
@@ -1009,30 +1020,50 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                       </span>
                     </div>
 
-                    {essayEval.understoodMteMessage && (
-                      <div className="space-y-1">
+                    {understoodPoints.length > 0 && (
+                      <div className="space-y-2">
                         <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                           What You Shared in Your MTE
                         </p>
-                        <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                          {stripMarkdownTokens(essayEval.understoodMteMessage)}
-                        </p>
+                        <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                          {understoodPoints.map((point, idx) => (
+                            <li key={idx} className="flex items-start gap-2.5">
+                              <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
+                                {idx + 1}.
+                              </span>
+                              <span>{point}</span>
+                            </li>
+                          ))}
+                        </ol>
                       </div>
                     )}
 
-                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
                       <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                         Comparison With Previous Essay
                       </p>
-                      <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                        {stripMarkdownTokens(essayEval.comparisonSummary || essayEval.detailedEvaluation)}
-                      </p>
+                      {comparisonPoints.length === 1 ? (
+                        <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                          {comparisonPoints[0]}
+                        </p>
+                      ) : (
+                        <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                          {comparisonPoints.map((point, idx) => (
+                            <li key={idx} className="flex items-start gap-2.5">
+                              <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
+                                {idx + 1}.
+                              </span>
+                              <span>{point}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
                     </div>
 
                     {(suggestionSteps.length > 0 || essayArea?.whatNeedsImprovement) && (
-                      <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                      <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                         <p className="text-xs font-semibold text-[#0F5C4D] dark:text-teal-400">
-                          Easy Steps for Your Next Essay
+                          Structured Suggestions (One by One)
                         </p>
                         {essayArea?.whatNeedsImprovement && (
                           <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
@@ -1040,9 +1071,14 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                           </p>
                         )}
                         {suggestionSteps.length > 0 && (
-                          <ol className="list-decimal pl-5 space-y-1 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                          <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
                             {suggestionSteps.map((step, idx) => (
-                              <li key={idx}>{step}</li>
+                              <li key={idx} className="flex items-start gap-2.5">
+                                <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
+                                  {idx + 1}.
+                                </span>
+                                <span>{step}</span>
+                              </li>
                             ))}
                           </ol>
                         )}

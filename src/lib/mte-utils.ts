@@ -336,8 +336,47 @@ export function extractPlainSuggestionSteps(strategyText?: string): string[] {
     .replace(/^Strategy(?:\s+to\s+improve)?:\s*/i, '')
     .trim();
   if (!cleaned) return [];
-  const matches = cleaned.split(/\(\d+\)\s*/).map((s) => s.trim()).filter(Boolean);
+  const matches = cleaned
+    .split(/\(\d+\)\s*|(?:^|\s)\d+\.\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   return matches.length > 0 ? matches : [cleaned];
+}
+
+export function splitIntoNumberedPoints(text?: string): string[] {
+  if (!text) return [];
+  const rawLines = text
+    .split(/\r?\n+/)
+    .map((line) => stripMarkdownTokens(line))
+    .filter(Boolean);
+
+  const points: string[] = [];
+  for (const line of rawLines) {
+    const withoutHeader = line.replace(/^Strategy(?:\s+to\s+improve)?:\s*/i, '').trim();
+    // If line contains (1) ... (2) ... or 1. ... 2. ...
+    if (/\(\d+\)\s*/.test(withoutHeader) || /(?:^|\s)\d+\.\s+/.test(withoutHeader)) {
+      const subItems = withoutHeader
+        .split(/\(\d+\)\s*|(?:^|\s)\d+\.\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (subItems.length > 0) {
+        points.push(...subItems);
+        continue;
+      }
+    }
+
+    // Otherwise split cleanly on sentence boundaries while keeping decimals & abbreviations intact
+    const protectedText = withoutHeader
+      .replace(/\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|e\.g|i\.e|etc)\./gi, '$1<DOT>')
+      .replace(/(\d)\.(\d)/g, '$1<DOT>$2');
+    const sentences = protectedText
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.replace(/<DOT>/g, '.').trim())
+      .filter(Boolean);
+    points.push(...sentences);
+  }
+
+  return points.map((p) => p.replace(/^(?:\(\d+\)|\d+[.)]|[•-])\s*/, '').trim()).filter(Boolean);
 }
 
 export function buildLiveEssaySuggestions(params: {

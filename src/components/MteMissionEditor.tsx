@@ -1668,9 +1668,14 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                             const coachSteps = extractPlainSuggestionSteps(liveCoach.secondarySuggestion);
                             if (coachSteps.length === 0) return null;
                             return (
-                              <ol className="list-decimal pl-5 space-y-1 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                              <ol className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                                 {coachSteps.map((step, idx) => (
-                                  <li key={idx}>{step}</li>
+                                  <li key={idx} className="flex items-start gap-2">
+                                    <span className="font-mono font-semibold text-[#0F5C4D] dark:text-teal-400 shrink-0">
+                                      {idx + 1}.
+                                    </span>
+                                    <span>{step}</span>
+                                  </li>
                                 ))}
                               </ol>
                             );

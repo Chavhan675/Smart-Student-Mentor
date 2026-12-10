@@ -844,25 +844,27 @@ export function analyzeEssayWithNlp(params: {
 
   const voiceHighlight = nlp.standoutSentence || openingSentence;
 
-  const detailedEvaluation = [
-    `Your essay "${topic}" (${pluralize(nlp.wordCount, 'word')}) is written in a clear, personal voice${
-      voiceHighlight ? ` — especially when you wrote: "${voiceHighlight}".` : '.'
+  const evalLines = [
+    `1. Topic & Voice: Your essay "${cleanReadableText(topic)}" (${pluralize(nlp.wordCount, 'word')}) is written in a clear, personal voice.`,
+    voiceHighlight ? `2. Key Line: "${voiceHighlight}"` : '',
+    `${voiceHighlight ? '3' : '2'}. Explanation & Flow: ${
+      discourseTotal >= 2
+        ? 'You explained your points well using real reasons and examples.'
+        : 'Your main idea is clear — adding one "because..." reason and a real example will make it stronger.'
     }`,
-    discourseTotal >= 2
-      ? `You explained your points well using real reasons and examples.`
-      : `Your main idea is clear, and adding one "because..." reason with a real example will make it stronger.`,
-    nlp.longSentences.length > 0
-      ? `Try breaking long sentences into shorter ones so every line is easy to read.`
-      : !hasExplicitConclusion
-      ? `Add 1–2 simple closing lines about what you learned and what you will do next month.`
-      : `Your closing lines give the essay a strong, clear finish.`,
-  ]
-    .filter(Boolean)
-    .join(' ');
+    `${voiceHighlight ? '4' : '3'}. Ending & Clarity: ${
+      nlp.longSentences.length > 0
+        ? 'Splitting long sentences into shorter lines will make your essay easier to read.'
+        : !hasExplicitConclusion
+        ? 'Add 1–2 simple closing lines about what you learned and what you will do next month.'
+        : 'Your closing lines give the essay a clear, strong finish.'
+    }`,
+  ].filter(Boolean);
+  const detailedEvaluation = evalLines.join('\n');
 
   const bookLearningIntegration = hasBookReferenceInEssay
-    ? `You connected "${booksRef || humanJoin(params.readingTitles) || 'your reading'}" nicely inside your essay.`
-    : `Next time, mention one simple lesson from "${booksRef || humanJoin(params.readingTitles) || 'your book or video'}" inside your essay.`;
+    ? `You connected "${cleanReadableText(booksRef || humanJoin(params.readingTitles) || 'your reading')}" nicely inside your essay.`
+    : `Next time, mention one simple lesson from "${cleanReadableText(booksRef || humanJoin(params.readingTitles) || 'your book or video')}" inside your essay.`;
 
   return {
     ...nlp,
@@ -1069,37 +1071,36 @@ export function understandFullMteMessage(params: {
   const intentPlain = intentStatementMap[essayIntention.intent];
 
   const lines: string[] = [];
+  lines.push(
+    `1. Main Message: ${firstName}, in "${cleanReadableText(params.essayTopic || params.monthLabel)}", you ${intentPlain}.`
+  );
   if (essayAnchor) {
-    lines.push(
-      `${firstName}, in "${cleanReadableText(params.essayTopic)}", you ${intentPlain}. Your main thought came through clearly when you wrote: "${essayAnchor}".`
-    );
-  } else {
-    lines.push(`${firstName}, in your ${params.monthLabel} MTE, you ${intentPlain}.`);
+    lines.push(`2. Key Thought: "${essayAnchor}"`);
   }
 
   const mtePoints: string[] = [];
   if (strongestSub && weakestSub && strongestSub.subjectName !== weakestSub.subjectName) {
     mtePoints.push(
-      `you feel confident in ${strongestSub.subjectName} (${strongestSub.selfAssessment}/10) and want to improve ${weakestSub.subjectName} (${weakestSub.selfAssessment}/10)`
+      `confident in ${strongestSub.subjectName} (${strongestSub.selfAssessment}/10) and improving ${weakestSub.subjectName} (${weakestSub.selfAssessment}/10)`
     );
   } else if (strongestSub) {
-    mtePoints.push(`you are focusing on ${strongestSub.subjectName} (${strongestSub.selfAssessment}/10)`);
+    mtePoints.push(`focusing on ${strongestSub.subjectName} (${strongestSub.selfAssessment}/10)`);
   }
   if (params.projectTitle && params.projectProgress) {
-    mtePoints.push(`you are working on "${params.projectTitle}"`);
+    mtePoints.push(`working on "${cleanReadableText(params.projectTitle)}"`);
   }
   if (params.difficultiesText.trim().length >= 6) {
-    mtePoints.push(`you shared real challenges you are facing this month`);
-  }
-  if (params.comingGoalTitle) {
-    mtePoints.push(`your goal for next month is "${params.comingGoalTitle}"`);
+    mtePoints.push(`shared real challenges honestly for mentor support`);
   }
 
   if (mtePoints.length > 0) {
-    lines.push(`In your MTE answers, ${humanJoin(mtePoints)}.`);
+    lines.push(`${lines.length + 1}. Studies & Activities: You are ${humanJoin(mtePoints)}.`);
+  }
+  if (params.comingGoalTitle) {
+    lines.push(`${lines.length + 1}. Next Month Goal: "${cleanReadableText(params.comingGoalTitle)}".`);
   }
 
-  return lines.join(' ');
+  return lines.join('\n');
 }
 
 export function buildEssayNlpSuggestions(params: {
