@@ -149,12 +149,18 @@ export function evaluateEssayReadiness(params: {
   writtenInOwnWords: boolean;
   readingTitles: string[];
 }): Array<{ id: string; label: string; passed: boolean; hint: string }> {
-  const words = countWords(params.content);
-  const paragraphs = params.content
+  const spacedContent = params.content.replace(/([.!?])([A-Za-z])/g, '$1 $2');
+  const words = countWords(spacedContent);
+  const paragraphs = spacedContent
     .split(/\n{2,}|\r\n\r\n/)
     .map((p) => p.trim())
     .filter(Boolean).length;
-  const lower = params.content.toLowerCase().replace(/\blearnt\b/g, 'learned');
+  const lower = spacedContent
+    .toLowerCase()
+    .replace(/\blearnt\b/g, 'learned')
+    .replace(/\b(becoz|becuase|becuse|bcoz|coz)\b/g, 'because')
+    .replace(/\bhowver\b/g, 'however')
+    .replace(/\btherefor\b/g, 'therefore');
   const hasReasoning =
     /\b(because|since|due to|therefore|however|although|though|despite|instead|for example|for instance|such as|learned|realized|understood|noticed|taught me|conclusion|going forward)\b/i.test(
       lower
@@ -209,17 +215,18 @@ export function buildLiveEssaySuggestions(params: {
   writtenInOwnWords: boolean;
   readingTitles: string[];
 }): { headline: string; primarySuggestion: string; secondarySuggestion: string } {
-  const words = countWords(params.content);
-  const paragraphs = params.content
+  const spacedContent = params.content.replace(/([.!?])([A-Za-z])/g, '$1 $2');
+  const words = countWords(spacedContent);
+  const paragraphs = spacedContent
     .split(/\n{2,}|\r\n\r\n/)
     .map((p) => p.trim())
     .filter(Boolean);
-  const sentences = params.content
+  const sentences = spacedContent
     .split(/(?<=[.!?])\s+|\n+/)
     .map((s) => s.trim())
     .filter(Boolean);
   const longSent = sentences.find((s) => countWords(s) > 32);
-  const lower = params.content.toLowerCase();
+  const lower = spacedContent.toLowerCase();
   const vagueHit = ['a lot of', 'lots of', 'very good', 'very nice', 'things like that', 'many things'].find((p) =>
     lower.includes(p)
   );

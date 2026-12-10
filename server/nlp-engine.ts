@@ -116,6 +116,94 @@ const CONTRACTIONS: Array<[RegExp, string]> = [
   [/\bbehaviour\b/gi, 'behavior'],
 ];
 
+const COMMON_TYPO_MAP: Record<string, string> = {
+  im: 'i am',
+  ive: 'i have',
+  dont: 'do not',
+  cant: 'cannot',
+  wont: 'will not',
+  didnt: 'did not',
+  doesnt: 'does not',
+  isnt: 'is not',
+  arent: 'are not',
+  wasnt: 'was not',
+  werent: 'were not',
+  havent: 'have not',
+  hasnt: 'has not',
+  couldnt: 'could not',
+  wouldnt: 'would not',
+  shouldnt: 'should not',
+  becoz: 'because',
+  becuase: 'because',
+  becuse: 'because',
+  bcoz: 'because',
+  coz: 'because',
+  teh: 'the',
+  hte: 'the',
+  adn: 'and',
+  nad: 'and',
+  wiht: 'with',
+  wtih: 'with',
+  studing: 'studying',
+  stduy: 'study',
+  exm: 'exam',
+  exma: 'exam',
+  exmas: 'exams',
+  problm: 'problem',
+  probelm: 'problem',
+  langauge: 'language',
+  languge: 'language',
+  communcation: 'communication',
+  comunication: 'communication',
+  improvment: 'improvement',
+  improov: 'improve',
+  confidance: 'confidence',
+  experince: 'experience',
+  exprience: 'experience',
+  knowlege: 'knowledge',
+  knowladge: 'knowledge',
+  writting: 'writing',
+  realy: 'really',
+  finaly: 'finally',
+  actualy: 'actually',
+  importent: 'important',
+  diffcult: 'difficult',
+  dificult: 'difficult',
+  consistant: 'consistent',
+  consistancy: 'consistency',
+  practic: 'practice',
+  disipline: 'discipline',
+  sucess: 'success',
+  acheive: 'achieve',
+  beleive: 'believe',
+  recieve: 'receive',
+  freind: 'friend',
+  collage: 'college',
+  subjet: 'subject',
+  subejct: 'subject',
+  assignement: 'assignment',
+  howver: 'however',
+  howevr: 'however',
+  therefor: 'therefore',
+  throught: 'thought',
+  littel: 'little',
+  enviroment: 'environment',
+  oppertunity: 'opportunity',
+  developement: 'development',
+  devlopment: 'development',
+  strugle: 'struggle',
+  strggle: 'struggle',
+  anxity: 'anxiety',
+  shedule: 'schedule',
+  schedul: 'schedule',
+  excersise: 'exercise',
+  exercize: 'exercise',
+  healty: 'healthy',
+  u: 'you',
+  ur: 'your',
+  r: 'are',
+};
+
 const CAUSAL_PHRASES = [
   'because', 'since', 'due to', 'as a result', 'therefore', 'thus', 'hence', 'consequently',
   'that is why', 'so that', 'which led to', 'reason behind', 'caused by', 'leads to', 'led to',
@@ -238,15 +326,66 @@ export function humanJoin(items: string[]): string {
 }
 
 export function normalizeHumanText(text: string): string {
-  let out = text.trim();
+  let out = String(text || '').trim();
+  // Ensure missing spaces after sentence-ending punctuation are separated (preserving decimals & e.g./i.e.)
+  out = out
+    .replace(/\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|e\.g|i\.e|etc)\./gi, '$1<DOT>')
+    .replace(/(\d)\.(\d)/g, '$1<DOT>$2')
+    .replace(/([.!?])([A-Za-z])/g, '$1 $2')
+    .replace(/<DOT>/g, '.');
+
   for (const [pattern, replacement] of CONTRACTIONS) {
     out = out.replace(pattern, replacement);
   }
+
+  // Normalize common spelling mistakes and informal texting shorthand while preserving readability
+  out = out.replace(/\b[a-zA-Z]{1,24}\b/g, (word) => {
+    const lower = word.toLowerCase().replace(/(.)\1{2,}/g, '$1$1');
+    const mapped = COMMON_TYPO_MAP[lower];
+    return mapped || word;
+  });
+
   return out;
 }
 
+function editDistanceAtMostOne(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+    } else {
+      edits++;
+      if (edits > 1) return false;
+      if (a.length > b.length) i++;
+      else if (b.length > a.length) j++;
+      else {
+        i++;
+        j++;
+      }
+    }
+  }
+  if (i < a.length || j < b.length) edits++;
+  return edits <= 1;
+}
+
+function matchesStemFuzzy(stem: string, stemSet: Set<string>): boolean {
+  if (stemSet.has(stem)) return true;
+  if (stem.length < 5) return false;
+  for (const candidate of stemSet) {
+    if (candidate.length >= 5 && editDistanceAtMostOne(stem, candidate)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function stemWord(raw: string): string {
-  let w = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+  let w = raw.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/(.)\1{2,}/g, '$1');
   if (w.length <= 3) return w;
 
   const irregular: Record<string, string> = {
@@ -309,14 +448,15 @@ export function tokenizeText(text: string): string[] {
 }
 
 export function splitHumanSentences(text: string): string[] {
-  const protectedText = text
+  const protectedText = String(text || '')
     .replace(/\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|e\.g|i\.e|etc)\./gi, '$1<DOT>')
-    .replace(/(\d)\.(\d)/g, '$1<DOT>$2');
+    .replace(/(\d)\.(\d)/g, '$1<DOT>$2')
+    .replace(/([.!?])([A-Za-z])/g, '$1 $2');
 
   return protectedText
     .split(/(?<=[.!?])\s+|\n+/)
     .map((s) => s.replace(/<DOT>/g, '.').trim())
-    .filter((s) => s.length >= 8);
+    .filter((s) => s.length >= 4);
 }
 
 export function snippetText(text: string, maxLen = 140): string {
@@ -582,14 +722,14 @@ export function analyzeEssayWithNlp(params: {
 
   const topicTokens = tokenizeText(topic).filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
   const topicStems = Array.from(new Set(topicTokens.map(stemWord)));
-  const matchedTopicStems = topicStems.filter((st) => nlp.uniqueStems.has(st));
+  const matchedTopicStems = topicStems.filter((st) => matchesStemFuzzy(st, nlp.uniqueStems));
   const topicCoverage =
     topicStems.length > 0 ? matchedTopicStems.length / topicStems.length : 0.72;
 
   const bookSourceText = [booksRef, ...params.readingTitles].join(' ');
   const bookTokens = tokenizeText(bookSourceText).filter((w) => w.length >= 4 && !STOP_WORDS.has(w));
   const bookStems = Array.from(new Set(bookTokens.map(stemWord)));
-  const matchedBookStems = bookStems.filter((st) => nlp.uniqueStems.has(st));
+  const matchedBookStems = bookStems.filter((st) => matchesStemFuzzy(st, nlp.uniqueStems));
   const hasBookReferenceInEssay =
     matchedBookStems.length > 0 ||
     /\b(book|author|chapter|video|lecture|story|biography|read|reading)\b/i.test(nlp.normalizedText);

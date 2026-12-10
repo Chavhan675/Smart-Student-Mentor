@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Award,
@@ -82,6 +82,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   const [goalSavingIdx, setGoalSavingIdx] = useState<number | null>(null);
   const [compareIdA, setCompareIdA] = useState('');
   const [compareIdB, setCompareIdB] = useState('');
+  const autoRecoveredRef = useRef<Set<string>>(new Set());
 
   // History filters
   const [filterYear, setFilterYear] = useState('all');
@@ -191,6 +192,25 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       await onRefreshAll();
     }
   };
+
+  // Automatically recover any stuck ai_failed or reportless submitted MTE once per session
+  useEffect(() => {
+    if (editingCycle || retryingId) return;
+    const stuckSubmission = submissions.find(
+      (s) =>
+        !autoRecoveredRef.current.has(s.id) &&
+        (s.status === 'ai_failed' ||
+          s.aiJobStatus === 'failed' ||
+          (s.status === 'submitted' && !aiReports.some((r) => r.submissionId === s.id)))
+    );
+    if (!stuckSubmission) return;
+
+    autoRecoveredRef.current.add(stuckSubmission.id);
+    setRetryingId(stuckSubmission.id);
+    void triggerAiForSubmission(stuckSubmission, 'Automatic growth report recovery').finally(() => {
+      setRetryingId('');
+    });
+  }, [submissions, aiReports, editingCycle, retryingId]);
 
   // Active Mission Editor view
   if (editingCycle) {

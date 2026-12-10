@@ -49,6 +49,12 @@ const ALLOWED_MIME: Record<string, PrivateDocument['mimeType']> = {
   'text/plain': 'text/plain',
 };
 
+function clampNumber(raw: string, min: number, max: number, fallback: number): number {
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
 export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
   initialDraft,
   isNewRecord,
@@ -159,6 +165,10 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
   };
 
   const validateForFinalReview = () => {
+    const normalizedEssay = {
+      ...draft.essay,
+      wordCount: countWords(draft.essay.content),
+    };
     const parsed = mteSubmissionValidationSchema.safeParse({
       academicProgress: draft.academicProgress,
       coCurricular: draft.coCurricular,
@@ -168,7 +178,7 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
       readingRecords: draft.readingRecords,
       habits: draft.habits,
       socialLearning: draft.socialLearning,
-      essay: draft.essay,
+      essay: normalizedEssay,
       actionPlan: draft.actionPlan,
     });
     if (!parsed.success) {
@@ -195,9 +205,16 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
     }
     setSubmitting(true);
     try {
-      const { completedSections, xpEarned } = evaluateCompletedSections(draft);
-      const finalRecord: Omit<MteSubmission, 'createdAt' | 'updatedAt'> = {
+      const normalizedDraft: Omit<MteSubmission, 'createdAt' | 'updatedAt'> = {
         ...draft,
+        essay: {
+          ...draft.essay,
+          wordCount: countWords(draft.essay.content),
+        },
+      };
+      const { completedSections, xpEarned } = evaluateCompletedSections(normalizedDraft);
+      const finalRecord: Omit<MteSubmission, 'createdAt' | 'updatedAt'> = {
+        ...normalizedDraft,
         completedSections,
         xpEarned,
         status: 'submitted',
@@ -504,7 +521,10 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                               onChange={(e) =>
                                 updateDraft((p) => {
                                   const next = [...p.academicProgress.subjects];
-                                  next[idx] = { ...next[idx], selfAssessment: Number(e.target.value) };
+                                  next[idx] = {
+                                    ...next[idx],
+                                    selfAssessment: clampNumber(e.target.value, 1, 10, 1),
+                                  };
                                   return { ...p, academicProgress: { ...p.academicProgress, subjects: next } };
                                 })
                               }
@@ -836,7 +856,10 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                             onChange={(e) =>
                               updateDraft((p) => {
                                 const next = [...p.financialRequirements.entries];
-                                next[idx] = { ...next[idx], amountInr: Number(e.target.value) };
+                                next[idx] = {
+                                  ...next[idx],
+                                  amountInr: clampNumber(e.target.value, 0, 10000000, 0),
+                                };
                                 return { ...p, financialRequirements: { ...p.financialRequirements, entries: next } };
                               })
                             }
@@ -1329,7 +1352,10 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                         onChange={(e) =>
                           updateDraft((p) => ({
                             ...p,
-                            habits: { ...p.habits, exerciseDaysPerWeek: Number(e.target.value) },
+                            habits: {
+                              ...p.habits,
+                              exerciseDaysPerWeek: clampNumber(e.target.value, 0, 7, 0),
+                            },
                           }))
                         }
                         className="w-full px-3.5 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
@@ -1365,7 +1391,10 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                         onChange={(e) =>
                           updateDraft((p) => ({
                             ...p,
-                            habits: { ...p.habits, averageSleepHours: Number(e.target.value) },
+                            habits: {
+                              ...p.habits,
+                              averageSleepHours: clampNumber(e.target.value, 0, 24, 0),
+                            },
                           }))
                         }
                         className="w-full px-3.5 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"

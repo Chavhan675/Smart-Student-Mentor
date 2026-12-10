@@ -744,6 +744,73 @@ describe('Guruji Education Foundation — MTE & Validation Tests', () => {
     expect(codeB).not.toBe(codeA1);
     expect(codeB).toMatch(/^GEF-\d{2}-[A-Z0-9]{6}$/);
   });
+
+  it('tolerates student typos, informal shorthand, and missing spaces after punctuation in NLP and Growth Reports', async () => {
+    const { analyzeEssayWithNlp } = await import('../server/nlp-engine.ts');
+    const { runMteAiAnalysis } = await import('../server/ai-engine.ts');
+
+    const messyEssay =
+      'At first I felt low confidance before exmas.Becoz I didnt plan my shedule,my writting suffered and I felt stressed.Howver after reading Atomc Habts,I started studing 30 mins daily.Therefor my knowlege and improvment grew steadily.';
+
+    const diag = analyzeEssayWithNlp({
+      topic: 'Building Confidence Through Writing',
+      booksReferenced: 'Atomic Habits',
+      content: messyEssay,
+      readingTitles: ['Atomic Habits'],
+      deepMode: true,
+    });
+
+    expect(diag.sentenceCount).toBeGreaterThanOrEqual(3);
+    expect(diag.causalMatches.length).toBeGreaterThanOrEqual(2);
+    expect(diag.contrastMatches.length).toBeGreaterThanOrEqual(1);
+    expect(diag.hasBookReferenceInEssay).toBe(true);
+    expect(diag.matchedTopicStems.length).toBeGreaterThanOrEqual(2);
+
+    const draft = createEmptyMteDraft({
+      id: 'mte_messy_input',
+      studentId: 'stu_messy',
+      studentName: 'Prathmesh Ghodke',
+      cycleId: 'cycle_202611',
+      academicYear: '2026-2027',
+      month: 11,
+      monthLabel: 'November 2026',
+    });
+    draft.academicProgress.subjects = [
+      {
+        subjectName: 'Engineering Maths',
+        selfAssessment: 7,
+        justification: 'Practiced calculus daily.Need more speed in series.',
+      },
+    ];
+    draft.academicProgress.realLifeProjectTitle = 'Smart Campus App';
+    draft.academicProgress.realLifeProjectProgress = 'Fixed bugs becoz login failed earlier.';
+    draft.academicProgress.extraEnglishActivities = 'Writting short notes daily.';
+    draft.essay = {
+      topic: 'Building Confidence Through Writing',
+      booksReferenced: 'Atomic Habits',
+      content: messyEssay,
+      wordCount: countWords(messyEssay),
+      writtenInOwnWords: true,
+    };
+
+    const report = await runMteAiAnalysis({
+      model: 'guruji-mentor-v1',
+      studentProfile: {
+        fullName: 'Prathmesh Ghodke',
+        institution: 'SGGS Nanded',
+        courseOrGrade: 'B.Tech',
+        academicYear: '2026-2027',
+      },
+      currentSubmission: draft as unknown as Record<string, unknown>,
+      historicalSubmissions: [],
+      previousReports: [],
+      previousMentorFeedback: [],
+    });
+
+    expect(report.structuredAnalysis.essayEvaluation.overallEssayScore).toBeGreaterThan(0);
+    expect(report.structuredAnalysis.improvementAreas[0].areaTitle.toLowerCase()).toContain('essay');
+    expect(report.narrativeReport.monthlyEssayEvaluation).toContain('Building Confidence Through Writing');
+  });
 });
 
 

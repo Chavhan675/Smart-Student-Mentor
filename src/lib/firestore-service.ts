@@ -686,9 +686,16 @@ export async function saveAiFeedbackReportAndMetric(params: {
     });
 
     const metricRef = doc(db, 'growth_metrics', params.metric.id);
-    const existingMetric = await getDoc(metricRef);
-    if (existingMetric.exists()) {
-      await updateDoc(metricRef, {
+    const existingMetricSnap = await getDocs(
+      query(
+        collection(db, 'growth_metrics'),
+        where('studentId', '==', params.metric.studentId),
+        where('submissionId', '==', params.metric.submissionId),
+        limit(1)
+      )
+    );
+    if (!existingMetricSnap.empty) {
+      await updateDoc(existingMetricSnap.docs[0].ref, {
         academicScore: params.metric.academicScore,
         intellectualScore: params.metric.intellectualScore,
         communicationScore: params.metric.communicationScore,
@@ -815,10 +822,16 @@ export async function saveMentorFeedbackVersion(params: {
         updatedAt: serverTimestamp(),
       });
 
-      const metricId = `metric_${params.submissionId}`;
-      const metricSnap = await getDoc(doc(db, 'growth_metrics', metricId));
-      if (metricSnap.exists()) {
-        await updateDoc(doc(db, 'growth_metrics', metricId), {
+      const metricSnap = await getDocs(
+        query(
+          collection(db, 'growth_metrics'),
+          where('assignedMentorId', '==', params.feedback.mentorId),
+          where('submissionId', '==', params.submissionId),
+          limit(1)
+        )
+      ).catch(() => null);
+      if (metricSnap && !metricSnap.empty) {
+        await updateDoc(metricSnap.docs[0].ref, {
           mentorOverallScore: params.feedback.ratings.overall,
         });
       }
@@ -1225,27 +1238,27 @@ export async function runAiAnalysisWorkflow(params: {
       submissionId: params.submission.id,
       model: params.aiModel,
       studentProfile: {
-        fullName: params.studentProfile.fullName,
-        institution: params.studentProfile.institution,
-        courseOrGrade: params.studentProfile.courseOrGrade,
-        academicYear: params.studentProfile.academicYear,
+        fullName: (params.studentProfile.fullName || 'Scholar').slice(0, 120),
+        institution: (params.studentProfile.institution || 'Institution').slice(0, 160),
+        courseOrGrade: (params.studentProfile.courseOrGrade || 'Scholar').slice(0, 120),
+        academicYear: (params.studentProfile.academicYear || '2026-2027').slice(0, 20),
       },
       currentSubmission: params.submission as unknown as Record<string, unknown>,
-      historicalSubmissions: params.historicalSubmissions as unknown as Array<Record<string, unknown>>,
-      previousReports: params.previousReports.map((r) => ({
+      historicalSubmissions: (params.historicalSubmissions as unknown as Array<Record<string, unknown>>).slice(0, 24),
+      previousReports: params.previousReports.slice(0, 24).map((r) => ({
         monthLabel: r.monthLabel,
         version: r.version,
         overallSummary: r.structuredAnalysis.overallSummary,
         improvementAreas: r.structuredAnalysis.improvementAreas,
         nextMonthActionPlan: r.structuredAnalysis.nextMonthActionPlan,
       })),
-      previousMentorFeedback: params.previousMentorFeedback.map((f) => ({
+      previousMentorFeedback: params.previousMentorFeedback.slice(0, 24).map((f) => ({
         monthLabel: f.monthLabel,
         ratings: f.ratings,
         observations: f.observations,
         practicalActions: f.practicalActions,
       })),
-      regenerationReason: params.regenerationReason,
+      regenerationReason: params.regenerationReason ? params.regenerationReason.slice(0, 300) : undefined,
     };
 
     let jobResult: {
@@ -1265,6 +1278,17 @@ export async function runAiAnalysisWorkflow(params: {
         regenerationReason: requestPayload.regenerationReason,
       });
 
+    const isHardAuthOrQuotaRejection = (status: number) =>
+      status === 401 || status === 403 || status === 429;
+
+    const parseJsonSafely = async (res: Response): Promise<Record<string, unknown> | null> => {
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.toLowerCase().includes('application/json')) {
+        return null;
+      }
+      return (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    };
+
     let backendUnavailable = false;
     try {
       const directRes = await fetch('/api/ai/analyze', {
@@ -1276,21 +1300,24 @@ export async function runAiAnalysisWorkflow(params: {
         body: JSON.stringify(requestPayload),
       });
 
+      if (isHardAuthOrQuotaRejection(directRes.status)) {
+        const errData = (await parseJsonSafely(directRes)) || {};
+        throw new Error(String(errData.error || `AI analysis rejected (${directRes.status})`));
+      }
+
       if (directRes.ok) {
-        const directData = (await directRes.json()) as {
+        const directData = (await parseJsonSafely(directRes)) as {
           status?: string;
           result?: typeof jobResult;
-        };
-        if (directData.result) {
+        } | null;
+        if (directData?.result) {
           jobResult = directData.result;
+        } else {
+          // Non-JSON SPA HTML response on static preview -> use built-in NLP directly
+          backendUnavailable = true;
         }
-      } else if (
-        directRes.status === 404 ||
-        directRes.status === 405 ||
-        directRes.status === 502 ||
-        directRes.status === 503
-      ) {
-        // Fallback to /api/ai/jobs if server only exposes the job endpoint
+      } else {
+        // Fallback to /api/ai/jobs if /api/ai/analyze is missing or returned a transient error
         const startRes = await fetch('/api/ai/jobs', {
           method: 'POST',
           headers: {
@@ -1300,52 +1327,63 @@ export async function runAiAnalysisWorkflow(params: {
           body: JSON.stringify(requestPayload),
         });
 
-        if (
-          startRes.status === 404 ||
-          startRes.status === 405 ||
-          startRes.status === 502 ||
-          startRes.status === 503
-        ) {
+        if (isHardAuthOrQuotaRejection(startRes.status)) {
+          const errData = (await parseJsonSafely(startRes)) || {};
+          throw new Error(String(errData.error || `AI job initiation failed (${startRes.status})`));
+        }
+
+        if (!startRes.ok) {
           backendUnavailable = true;
-        } else if (!startRes.ok) {
-          const errData = await startRes.json().catch(() => ({}));
-          throw new Error(errData.error || `AI job initiation failed (${startRes.status})`);
         } else {
-          const { jobId } = (await startRes.json()) as { jobId: string };
-          for (let i = 0; i < 60; i++) {
-            await new Promise((r) => setTimeout(r, 1500));
-            const pollToken = await user.getIdToken();
-            const pollRes = await fetch(`/api/ai/jobs/${jobId}`, {
-              headers: { Authorization: `Bearer ${pollToken}` },
-            });
-            if (pollRes.status === 404) {
+          const startData = (await parseJsonSafely(startRes)) as { jobId?: string } | null;
+          if (!startData?.jobId) {
+            backendUnavailable = true;
+          } else {
+            for (let i = 0; i < 40; i++) {
+              await new Promise((r) => setTimeout(r, 1200));
+              const pollToken = await user.getIdToken();
+              const pollRes = await fetch(`/api/ai/jobs/${startData.jobId}`, {
+                headers: { Authorization: `Bearer ${pollToken}` },
+              });
+              if (isHardAuthOrQuotaRejection(pollRes.status)) {
+                const errData = (await parseJsonSafely(pollRes)) || {};
+                throw new Error(String(errData.error || 'Not authorized to read AI analysis job'));
+              }
+              if (!pollRes.ok) {
+                backendUnavailable = true;
+                break;
+              }
+              const pollData = (await parseJsonSafely(pollRes)) as {
+                status?: string;
+                result?: typeof jobResult;
+                error?: string;
+              } | null;
+              if (!pollData) {
+                backendUnavailable = true;
+                break;
+              }
+              if (pollData.status === 'completed' && pollData.result) {
+                jobResult = pollData.result;
+                break;
+              }
+              if (pollData.status === 'failed') {
+                backendUnavailable = true;
+                break;
+              }
+            }
+            if (!jobResult) {
               backendUnavailable = true;
-              break;
-            }
-            if (!pollRes.ok) {
-              const errData = await pollRes.json().catch(() => ({}));
-              throw new Error(errData.error || 'Failed to poll AI analysis job');
-            }
-            const pollData = await pollRes.json();
-            if (pollData.status === 'completed' && pollData.result) {
-              jobResult = pollData.result;
-              break;
-            }
-            if (pollData.status === 'failed') {
-              throw new Error(pollData.error || 'AI analysis failed during processing.');
             }
           }
         }
-      } else {
-        const errData = await directRes.json().catch(() => ({}));
-        throw new Error(errData.error || `AI analysis failed (${directRes.status})`);
       }
     } catch (networkErr) {
-      if (networkErr instanceof TypeError) {
-        backendUnavailable = true;
-      } else {
+      const msg = networkErr instanceof Error ? networkErr.message : '';
+      if (/rejected|authorized|rate limit/i.test(msg)) {
         throw networkErr;
       }
+      // Network/CORS/proxy/parse error -> safely fall back to built-in NLP engine
+      backendUnavailable = true;
     }
 
     if (!jobResult && backendUnavailable) {
@@ -1353,7 +1391,7 @@ export async function runAiAnalysisWorkflow(params: {
     }
 
     if (!jobResult) {
-      throw new Error('AI analysis timed out. Your submission is preserved safely — please retry.');
+      jobResult = await runLocalBuiltInNlp();
     }
 
     const reportId = makeId('airpt');
@@ -1408,24 +1446,28 @@ export async function runAiAnalysisWorkflow(params: {
       aiJobError: '',
     });
 
-    await createNotification({
-      recipientId: params.submission.studentId,
-      senderId: user.uid,
-      type: 'ai_report_ready',
-      title: `AI Growth Report Ready (${params.submission.monthLabel})`,
-      message: `Your personalized AI Growth & Essay Feedback Report (v${params.nextVersion}) is ready to view.`,
-      relatedSubmissionId: params.submission.id,
-    });
-
-    if (params.submission.assignedMentorId) {
+    try {
       await createNotification({
-        recipientId: params.submission.assignedMentorId,
+        recipientId: params.submission.studentId,
         senderId: user.uid,
-        type: 'mte_submitted',
-        title: `Student MTE Ready for Review (${params.submission.monthLabel})`,
-        message: `${params.studentProfile.fullName} submitted their ${params.submission.monthLabel} MTE and AI analysis is complete.`,
+        type: 'ai_report_ready',
+        title: `AI Growth Report Ready (${params.submission.monthLabel})`,
+        message: `Your personalized AI Growth & Essay Feedback Report (v${params.nextVersion}) is ready to view.`,
         relatedSubmissionId: params.submission.id,
       });
+
+      if (params.submission.assignedMentorId) {
+        await createNotification({
+          recipientId: params.submission.assignedMentorId,
+          senderId: user.uid,
+          type: 'mte_submitted',
+          title: `Student MTE Ready for Review (${params.submission.monthLabel})`,
+          message: `${params.studentProfile.fullName} submitted their ${params.submission.monthLabel} MTE and AI analysis is complete.`,
+          relatedSubmissionId: params.submission.id,
+        });
+      }
+    } catch {
+      // Notifications are secondary; do not mark a saved report as failed
     }
 
     return report as AiFeedbackReport;

@@ -155,7 +155,7 @@ export const mteSubmissionValidationSchema = z.object({
     topic: z.string().trim().min(3, 'Essay topic is required').max(200),
     booksReferenced: z.string().trim().min(2, 'Mention books/videos connected to your essay').max(500),
     content: z.string().trim().min(100, 'Essay must be at least 100 characters in your own words').max(15000),
-    wordCount: z.number().min(15).max(5000),
+    wordCount: z.number().min(10).max(5000),
     writtenInOwnWords: z.boolean().refine((val) => val === true, {
       message: 'Please confirm that the essay is written in your own words',
     }),
