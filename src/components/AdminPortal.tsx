@@ -10,7 +10,12 @@ import {
   YAxis,
 } from 'recharts';
 import { exportBatchSubmissionsToExcel, exportSubmissionToExcel } from '../lib/excel-export.ts';
-import { formatSubmissionStatus } from '../lib/mte-utils.ts';
+import {
+  buildCyclePreset,
+  formatSubmissionStatus,
+  getLiveCyclePreset,
+  MONTH_NAMES,
+} from '../lib/mte-utils.ts';
 import { mteCycleSchema, supportStatusUpdateSchema } from '../lib/validation.ts';
 import {
   assignMentorToStudentAdmin,
@@ -106,15 +111,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [reminderCycleId, setReminderCycleId] = useState('');
   const [sendingReminderId, setSendingReminderId] = useState('');
 
-  // New Cycle state
-  const [cycleYear, setCycleYear] = useState(settings.currentAcademicYear || '2026-2027');
-  const [cycleMonth, setCycleMonth] = useState(11);
-  const [cycleMonthLabel, setCycleMonthLabel] = useState('November 2026');
-  const [cycleTitle, setCycleTitle] = useState('Monthly Thinking Exercise — November 2026');
-  const [cycleDueDate, setCycleDueDate] = useState('2026-11-30');
-  const [cycleInstructions, setCycleInstructions] = useState(
-    'Complete all 10 student reflection sections thoughtfully in your own words.'
+  // New Cycle state (defaults to live current calendar month)
+  const initialLiveCycle = useMemo(() => getLiveCyclePreset(), []);
+  const [cycleYear, setCycleYear] = useState(
+    initialLiveCycle.academicYear || settings.currentAcademicYear || '2026-2027'
   );
+  const [cycleMonth, setCycleMonth] = useState(initialLiveCycle.month);
+  const [cycleMonthLabel, setCycleMonthLabel] = useState(initialLiveCycle.monthLabel);
+  const [cycleTitle, setCycleTitle] = useState(initialLiveCycle.title);
+  const [cycleDueDate, setCycleDueDate] = useState(initialLiveCycle.dueDate);
+  const [cycleInstructions, setCycleInstructions] = useState(initialLiveCycle.instructions);
+
+  const applyCycleMonthChange = (nextMonth: number, nextAcademicYear = cycleYear) => {
+    const preset = buildCyclePreset({ month: nextMonth, academicYear: nextAcademicYear });
+    setCycleYear(preset.academicYear);
+    setCycleMonth(preset.month);
+    setCycleMonthLabel(preset.monthLabel);
+    setCycleTitle(preset.title);
+    setCycleDueDate(preset.dueDate);
+  };
 
   // Settings form state
   const [aiModel, setAiModel] = useState<FoundationSettings['aiModel']>(
@@ -907,6 +922,38 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 }
               }}
             >
+              <div className="flex flex-wrap items-center gap-2 pb-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const live = getLiveCyclePreset(new Date());
+                    setCycleYear(live.academicYear);
+                    setCycleMonth(live.month);
+                    setCycleMonthLabel(live.monthLabel);
+                    setCycleTitle(live.title);
+                    setCycleDueDate(live.dueDate);
+                  }}
+                  className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Use Current Month
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextDate = new Date();
+                    nextDate.setMonth(nextDate.getMonth() + 1);
+                    const nextPreset = getLiveCyclePreset(nextDate);
+                    setCycleYear(nextPreset.academicYear);
+                    setCycleMonth(nextPreset.month);
+                    setCycleMonthLabel(nextPreset.monthLabel);
+                    setCycleTitle(nextPreset.title);
+                    setCycleDueDate(nextPreset.dueDate);
+                  }}
+                  className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Use Next Month
+                </button>
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
@@ -915,22 +962,31 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   <input
                     type="text"
                     value={cycleYear}
-                    onChange={(e) => setCycleYear(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCycleYear(val);
+                      if (/^\d{4}-\d{4}$/.test(val.trim())) {
+                        applyCycleMonthChange(cycleMonth, val.trim());
+                      }
+                    }}
                     className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                    Month (1–12)
+                    Month
                   </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={12}
+                  <select
                     value={cycleMonth}
-                    onChange={(e) => setCycleMonth(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
-                  />
+                    onChange={(e) => applyCycleMonthChange(Number(e.target.value), cycleYear)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    {MONTH_NAMES.map((name, idx) => (
+                      <option key={name} value={idx + 1}>
+                        {idx + 1} · {name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
@@ -984,6 +1040,60 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 Publish MTE Cycle
               </button>
             </form>
+
+            {cycles.length > 0 && (
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  All Monthly Cycles ({cycles.length})
+                </p>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {cycles.map((c) => (
+                    <div key={c.id} className="py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <div>
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">
+                          {c.monthLabel} · {c.academicYear}
+                        </p>
+                        <p className="text-slate-500">
+                          Due {c.dueDate} · Status: {c.status}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCycleYear(c.academicYear);
+                            setCycleMonth(c.month);
+                            setCycleMonthLabel(c.monthLabel);
+                            setCycleTitle(c.title);
+                            setCycleDueDate(c.dueDate);
+                            setCycleInstructions(c.instructions || '');
+                          }}
+                          className="px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextStatus = c.status === 'published' ? 'closed' : 'published';
+                            await createOrUpdateCycle({
+                              ...c,
+                              status: nextStatus,
+                              createdBy: c.createdBy || adminUser.uid,
+                            });
+                            setStatusMessage(`${c.monthLabel} is now ${nextStatus}.`);
+                            await onRefreshAll();
+                          }}
+                          className="px-3 py-1.5 font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg cursor-pointer"
+                        >
+                          {c.status === 'published' ? 'Close Cycle' : 'Publish Live'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Due-Date Reminder & Missing-Submission Tracker */}

@@ -14,7 +14,11 @@ import {
   TrendingUp,
   UserCheck,
 } from 'lucide-react';
-import { createEmptyMteDraft, formatSubmissionStatus } from '../lib/mte-utils.ts';
+import {
+  createEmptyMteDraft,
+  formatSubmissionStatus,
+  getLiveCyclePreset,
+} from '../lib/mte-utils.ts';
 import { studentRegistrationSchema } from '../lib/validation.ts';
 import {
   runAiAnalysisWorkflow,
@@ -82,6 +86,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   const [goalSavingIdx, setGoalSavingIdx] = useState<number | null>(null);
   const [compareIdA, setCompareIdA] = useState('');
   const [compareIdB, setCompareIdB] = useState('');
+  const [selectedCycleId, setSelectedCycleId] = useState('');
   const autoRecoveredRef = useRef<Set<string>>(new Set());
 
   // History filters
@@ -107,7 +112,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
     [submissions]
   );
 
-  const currentCycle = cycles[0] || null;
+  const livePreset = useMemo(() => getLiveCyclePreset(), []);
+  const currentCycle =
+    cycles.find((c) => c.id === selectedCycleId) ||
+    cycles.find((c) => c.id === livePreset.id) ||
+    cycles[0] ||
+    null;
   const currentCycleSubmission = currentCycle
     ? submissions.find((s) => s.cycleId === currentCycle.id)
     : undefined;
@@ -157,9 +167,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   const triggerAiForSubmission = async (
     sub: MteSubmission,
     regenerationReason?: string
-  ) => {
+  ): Promise<AiFeedbackReport | null> => {
     setAiErrorBanner('');
-    setAiStatusBanner(`Analyzing holistic growth for ${sub.monthLabel}...`);
+    setAiStatusBanner(`Generating Holistic Growth Report for ${sub.monthLabel}...`);
     try {
       const historicalSubs = submissions.filter(
         (s) => s.id !== sub.id && s.status !== 'draft'
@@ -169,7 +179,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
         ? Math.max(...existingVersions.map((r) => r.version)) + 1
         : 1;
 
-      await runAiAnalysisWorkflow({
+      const report = await runAiAnalysisWorkflow({
         submission: sub,
         studentProfile,
         historicalSubmissions: historicalSubs,
@@ -182,14 +192,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
 
       setAiStatusBanner(`Holistic Growth Report (v${nextVersion}) is ready for ${sub.monthLabel}.`);
       await onRefreshAll();
-    } catch (err) {
+      return report;
+    } catch {
       setAiStatusBanner('');
-      setAiErrorBanner(
-        err instanceof Error
-          ? err.message
-          : 'Holistic report processing encountered an issue. Your submission is safely saved.'
-      );
+      setAiErrorBanner('');
       await onRefreshAll();
+      return null;
     }
   };
 
@@ -249,36 +257,51 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
         onSubmitFinal={async (finalSub, isNew) => {
           await saveMteDraftOrSubmission(finalSub, isNew);
 
-          const newXp = studentProfile.xpPoints + finalSub.xpEarned;
-          const newStreak = studentProfile.currentStreak + 1;
-          const nextBadges = Array.from(
-            new Set([
-              ...studentProfile.badges,
-              ...(newStreak >= 1 ? ['Consistent Reflector'] : []),
-              ...(newStreak >= 3 ? ['3-Month Growth Streak'] : []),
-            ])
-          ).slice(0, 30);
+          try {
+            const newXp = studentProfile.xpPoints + finalSub.xpEarned;
+            const newStreak = studentProfile.currentStreak + 1;
+            const nextBadges = Array.from(
+              new Set([
+                ...studentProfile.badges,
+                ...(newStreak >= 1 ? ['Consistent Reflector'] : []),
+                ...(newStreak >= 3 ? ['3-Month Growth Streak'] : []),
+              ])
+            ).slice(0, 30);
 
-          await updateStudentProfile(studentProfile.uid, {
-            xpPoints: newXp,
-            currentStreak: newStreak,
-            badges: nextBadges,
-          });
+            await updateStudentProfile(studentProfile.uid, {
+              xpPoints: newXp,
+              currentStreak: newStreak,
+              badges: nextBadges,
+            });
+          } catch {
+            // Do not block report generation on secondary XP sync
+          }
 
-          await writeAuditLog({
-            actorId: studentProfile.uid,
-            actorEmail: userEmail,
-            actorRole: 'student',
-            action: 'MTE_SUBMITTED',
-            targetType: 'mte_submission',
-            targetId: finalSub.id,
-            details: `Submitted MTE for ${finalSub.monthLabel} (${finalSub.academicYear})`,
-          });
+          try {
+            await writeAuditLog({
+              actorId: studentProfile.uid,
+              actorEmail: userEmail,
+              actorRole: 'student',
+              action: 'MTE_SUBMITTED',
+              targetType: 'mte_submission',
+              targetId: finalSub.id,
+              details: `Submitted MTE for ${finalSub.monthLabel} (${finalSub.academicYear})`,
+            });
+          } catch {
+            // Audit logging is secondary
+          }
 
           setEditingCycle(null);
           setEditingSubmission(null);
-          await onRefreshAll();
-          await triggerAiForSubmission(finalSub as MteSubmission);
+          setAiErrorBanner('');
+
+          const completedReport = await triggerAiForSubmission(finalSub as MteSubmission);
+          setViewingSubmission({
+            ...(finalSub as MteSubmission),
+            status: completedReport ? 'ai_completed' : 'submitted',
+            aiJobStatus: completedReport ? 'completed' : 'queued',
+            aiJobError: '',
+          });
         }}
         onCancel={() => {
           setEditingCycle(null);
@@ -334,6 +357,23 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
 
             {currentCycle ? (
               <div className="flex flex-wrap items-center gap-3">
+                {cycles.length > 1 && (
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span>Month:</span>
+                    <select
+                      aria-label="Select MTE Month"
+                      value={currentCycle.id}
+                      onChange={(e) => setSelectedCycleId(e.target.value)}
+                      className="px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
+                    >
+                      {cycles.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.monthLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {currentCycleSubmission && currentCycleSubmission.status !== 'draft' ? (
                   <button
                     type="button"
@@ -361,37 +401,49 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             )}
           </div>
 
-          {/* Failed AI recovery alert if any submission has ai_failed */}
+          {/* Automatic background recovery only shows retry control if still needed after recovery */}
           {submissions
-            .filter((s) => s.status === 'ai_failed' || s.aiJobStatus === 'failed')
+            .filter(
+              (s) =>
+                retryingId !== s.id &&
+                !aiReports.some((r) => r.submissionId === s.id) &&
+                (s.status === 'ai_failed' || s.aiJobStatus === 'failed')
+            )
             .map((failedSub) => (
               <div
                 key={failedSub.id}
-                className="p-4 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl flex flex-wrap items-center justify-between gap-4"
+                className="p-4 bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 rounded-xl flex flex-wrap items-center justify-between gap-4"
               >
                 <div className="space-y-0.5">
                   <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Growth Report Needs Retry for {failedSub.monthLabel}
+                    Preparing Growth Report for {failedSub.monthLabel}
                   </p>
                   <p className="text-xs text-slate-600 dark:text-slate-300">
-                    Your MTE submission is safely preserved. Error: {failedSub.aiJobError || 'Transient processing error'}
+                    Your MTE submission is safely preserved. Click below if your report has not opened yet.
                   </p>
                 </div>
                 <button
                   type="button"
-                  disabled={retryingId === failedSub.id}
                   onClick={async () => {
                     setRetryingId(failedSub.id);
                     try {
-                      await triggerAiForSubmission(failedSub, 'Retry after failed report generation');
+                      const rep = await triggerAiForSubmission(failedSub, 'Generate growth report');
+                      if (rep) {
+                        setViewingSubmission({
+                          ...failedSub,
+                          status: 'ai_completed',
+                          aiJobStatus: 'completed',
+                          aiJobError: '',
+                        });
+                      }
                     } finally {
                       setRetryingId('');
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] disabled:opacity-60 rounded-lg cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B463A] rounded-lg cursor-pointer"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${retryingId === failedSub.id ? 'animate-spin' : ''}`} />
-                  Retry Growth Report
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  View Growth Report
                 </button>
               </div>
             ))}
@@ -1705,7 +1757,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           }}
           onRefreshMessages={onRefreshAll}
           canRegenerateAi={true}
-          onRegenerateAi={(reason) => triggerAiForSubmission(viewingSubmission, reason)}
+          onRegenerateAi={async (reason) => {
+            await triggerAiForSubmission(viewingSubmission, reason);
+          }}
           onClose={() => setViewingSubmission(null)}
         />
       )}

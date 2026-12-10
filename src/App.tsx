@@ -11,6 +11,7 @@ import {
 } from 'firebase/auth';
 import { X } from 'lucide-react';
 import { auth } from './lib/firebase.ts';
+import { getLiveCyclePreset } from './lib/mte-utils.ts';
 import {
   studentPasswordLoginSchema,
   studentPasswordRegisterSchema,
@@ -353,21 +354,16 @@ function MainApp() {
         listAuditLogsAdmin(),
       ]);
 
-      // Ensure at least one initial published cycle exists when bootstrap admin first logs in
-      if (cycList.length === 0) {
-        const defaultCycle: Omit<MteCycle, 'createdAt' | 'updatedAt'> = {
-          id: 'cycle_20262027_m11',
-          academicYear: '2026-2027',
-          month: 11,
-          monthLabel: 'November 2026',
-          title: 'Monthly Thinking Exercise — November 2026',
-          instructions: 'Complete all 10 student reflection sections thoughtfully in your own words.',
+      // Ensure the live current calendar month cycle is automatically published for students
+      const livePreset = getLiveCyclePreset();
+      if (!cycList.some((c) => c.id === livePreset.id)) {
+        const liveCycle: Omit<MteCycle, 'createdAt' | 'updatedAt'> = {
+          ...livePreset,
           status: 'published',
-          dueDate: '2026-11-30',
           createdBy: account.uid,
         };
-        await createOrUpdateCycle(defaultCycle);
-        cycList.push(defaultCycle);
+        await createOrUpdateCycle(liveCycle);
+        cycList.unshift(liveCycle);
       }
 
       setAllUsers(uList);
@@ -584,28 +580,38 @@ function MainApp() {
     user: User,
     plainPassword: string
   ): Promise<void> => {
-    const token = await user.getIdToken();
-    const res = await fetch('/api/auth/password-hash', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ password: plainPassword }),
-    });
-    if (!res.ok) {
-      if (res.status === 404 || res.status === 405) {
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/auth/password-hash', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ password: plainPassword }),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok) {
+        if (res.status === 404 || res.status === 405 || !contentType.toLowerCase().includes('application/json')) {
+          return;
+        }
+        const payload = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(payload.error || 'Failed to secure password credentials.');
+      }
+      if (!contentType.toLowerCase().includes('application/json')) {
         return;
       }
-      const payload = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(payload.error || 'Failed to secure password credentials.');
+      const data = (await res.json()) as { passwordHash?: string };
+      if (!data.passwordHash) return;
+      await saveAccountCredentialHash({
+        uid: user.uid,
+        email: (user.email || '').toLowerCase(),
+        passwordHash: data.passwordHash,
+      });
+    } catch (err) {
+      if (err instanceof SyntaxError) return;
+      throw err;
     }
-    const data = (await res.json()) as { passwordHash: string };
-    await saveAccountCredentialHash({
-      uid: user.uid,
-      email: (user.email || '').toLowerCase(),
-      passwordHash: data.passwordHash,
-    });
   };
 
   const verifyOrSyncPasswordCredential = async (
@@ -617,24 +623,29 @@ function MainApp() {
       await hashAndPersistPasswordCredential(user, plainPassword);
       return;
     }
-    const token = await user.getIdToken();
-    const res = await fetch('/api/auth/verify-password', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        password: plainPassword,
-        passwordHash: existingCred.passwordHash,
-      }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { valid?: boolean };
-      if (!data.valid) {
-        // Synchronize bcrypt credential hash after an out-of-band Firebase password reset
-        await hashAndPersistPasswordCredential(user, plainPassword);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/auth/verify-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          password: plainPassword,
+          passwordHash: existingCred.passwordHash,
+        }),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.toLowerCase().includes('application/json')) {
+        const data = (await res.json()) as { valid?: boolean };
+        if (!data.valid) {
+          // Synchronize bcrypt credential hash after an out-of-band Firebase password reset
+          await hashAndPersistPasswordCredential(user, plainPassword);
+        }
       }
+    } catch {
+      // Static deployments without /api/* rely on Firebase Auth password verification
     }
   };
 

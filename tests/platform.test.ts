@@ -13,13 +13,16 @@ import {
   supportStatusUpdateSchema,
 } from '../src/lib/validation.ts';
 import {
+  buildCyclePreset,
   buildGrowthComparisonData,
   buildLiveEssaySuggestions,
   countWords,
   createEmptyMteDraft,
+  cycleSortTimestamp,
   evaluateCompletedSections,
   evaluateEssayReadiness,
   formatSubmissionStatus,
+  getLiveCyclePreset,
   MTE_MISSIONS,
 } from '../src/lib/mte-utils.ts';
 
@@ -810,6 +813,23 @@ describe('Guruji Education Foundation — MTE & Validation Tests', () => {
     expect(report.structuredAnalysis.essayEvaluation.overallEssayScore).toBeGreaterThan(0);
     expect(report.structuredAnalysis.improvementAreas[0].areaTitle.toLowerCase()).toContain('essay');
     expect(report.narrativeReport.monthlyEssayEvaluation).toContain('Building Confidence Through Writing');
+  });
+
+  it('builds live calendar month presets and sorts cycles chronologically across December-January academic year boundary', () => {
+    const decPreset = getLiveCyclePreset(new Date(2026, 11, 10)); // Dec 10, 2026
+    expect(decPreset.month).toBe(12);
+    expect(decPreset.academicYear).toBe('2026-2027');
+    expect(decPreset.monthLabel).toBe('December 2026');
+    expect(decPreset.dueDate).toBe('2026-12-31');
+    expect(decPreset.id).toBe('cycle_20262027_m12');
+
+    const janPreset = buildCyclePreset({ month: 1, academicYear: '2026-2027' });
+    expect(janPreset.monthLabel).toBe('January 2027');
+    expect(janPreset.dueDate).toBe('2027-01-31');
+
+    // Verify Jan 2027 (month 1 of 2026-2027) sorts AFTER Dec 2026 (month 12 of 2026-2027)
+    expect(cycleSortTimestamp('2026-2027', 1)).toBeGreaterThan(cycleSortTimestamp('2026-2027', 12));
+    expect(cycleSortTimestamp('2026-2027', 12)).toBeGreaterThan(cycleSortTimestamp('2026-2027', 11));
   });
 });
 

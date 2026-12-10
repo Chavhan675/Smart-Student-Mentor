@@ -118,6 +118,83 @@ export function countWords(text: string): number {
   return trimmed.split(/\s+/).length;
 }
 
+export const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+export function getAcademicYearForMonth(calendarYear: number, month: number): string {
+  const startYear = month >= 6 ? calendarYear : calendarYear - 1;
+  return `${startYear}-${startYear + 1}`;
+}
+
+export function getCalendarYearForAcademicMonth(academicYear: string, month: number): number {
+  const match = academicYear.match(/^(\d{4})/);
+  const startYear = match ? Number(match[1]) : new Date().getFullYear();
+  return month >= 6 ? startYear : startYear + 1;
+}
+
+export function cycleSortTimestamp(academicYear: string, month: number, dueDate?: string): number {
+  if (dueDate && /^\d{4}-\d{2}-\d{2}/.test(dueDate)) {
+    const parsed = Date.parse(dueDate);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  const calYear = getCalendarYearForAcademicMonth(academicYear, month);
+  return calYear * 100 + month;
+}
+
+export function buildCyclePreset(params: {
+  month: number;
+  calendarYear?: number;
+  academicYear?: string;
+}): {
+  id: string;
+  academicYear: string;
+  month: number;
+  monthLabel: string;
+  title: string;
+  dueDate: string;
+  instructions: string;
+} {
+  const safeMonth = Math.min(12, Math.max(1, Math.trunc(params.month || 1)));
+  const academicYear =
+    params.academicYear ||
+    getAcademicYearForMonth(params.calendarYear ?? new Date().getFullYear(), safeMonth);
+  const calendarYear =
+    params.calendarYear ?? getCalendarYearForAcademicMonth(academicYear, safeMonth);
+  const monthName = MONTH_NAMES[safeMonth - 1] || 'January';
+  const lastDay = new Date(calendarYear, safeMonth, 0).getDate();
+  const mm = String(safeMonth).padStart(2, '0');
+  const dd = String(lastDay).padStart(2, '0');
+  const cleanYearKey = academicYear.replace(/[^a-zA-Z0-9]/g, '');
+
+  return {
+    id: `cycle_${cleanYearKey}_m${safeMonth}`,
+    academicYear,
+    month: safeMonth,
+    monthLabel: `${monthName} ${calendarYear}`,
+    title: `Monthly Thinking Exercise — ${monthName} ${calendarYear}`,
+    dueDate: `${calendarYear}-${mm}-${dd}`,
+    instructions: 'Complete all 10 student reflection sections thoughtfully in your own words.',
+  };
+}
+
+export function getLiveCyclePreset(referenceDate = new Date()) {
+  const month = referenceDate.getMonth() + 1;
+  const calendarYear = referenceDate.getFullYear();
+  return buildCyclePreset({ month, calendarYear });
+}
+
 export interface PreviousGoalCarryover {
   goalTitle: string;
   status?: 'planned' | 'in_progress' | 'completed';
@@ -602,7 +679,9 @@ export function buildGrowthComparisonData(
   trendRows: GrowthTrendRow[];
 } {
   const sortedMetrics = [...metrics].sort(
-    (a, b) => a.academicYear.localeCompare(b.academicYear) || a.month - b.month
+    (a, b) =>
+      cycleSortTimestamp(a.academicYear, a.month) -
+      cycleSortTimestamp(b.academicYear, b.month)
   );
 
   if (sortedMetrics.length === 0) {

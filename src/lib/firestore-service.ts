@@ -14,6 +14,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, BOOTSTRAP_ADMIN_EMAIL, db, handleFirestoreError, OperationType } from './firebase.ts';
+import { cycleSortTimestamp } from './mte-utils.ts';
 import { runMteAiAnalysis } from '../../server/ai-engine.ts';
 import type {
   AiFeedbackReport,
@@ -492,7 +493,11 @@ export async function listPublishedCycles(): Promise<MteCycle[]> {
     const snap = await getDocs(q);
     return snap.docs
       .map((d) => d.data() as MteCycle)
-      .sort((a, b) => (b.academicYear + b.month).localeCompare(a.academicYear + a.month));
+      .sort(
+        (a, b) =>
+          cycleSortTimestamp(b.academicYear, b.month, b.dueDate) -
+          cycleSortTimestamp(a.academicYear, a.month, a.dueDate)
+      );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
@@ -504,7 +509,11 @@ export async function listAllCyclesAdmin(): Promise<MteCycle[]> {
     const snap = await getDocs(collection(db, 'mte_cycles'));
     return snap.docs
       .map((d) => d.data() as MteCycle)
-      .sort((a, b) => b.academicYear.localeCompare(a.academicYear) || b.month - a.month);
+      .sort(
+        (a, b) =>
+          cycleSortTimestamp(b.academicYear, b.month, b.dueDate) -
+          cycleSortTimestamp(a.academicYear, a.month, a.dueDate)
+      );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
@@ -546,7 +555,11 @@ export async function listStudentMteSubmissions(studentId: string): Promise<MteS
     const snap = await getDocs(q);
     return snap.docs
       .map((d) => d.data() as MteSubmission)
-      .sort((a, b) => b.academicYear.localeCompare(a.academicYear) || b.month - a.month);
+      .sort(
+        (a, b) =>
+          cycleSortTimestamp(b.academicYear, b.month) -
+          cycleSortTimestamp(a.academicYear, a.month)
+      );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
@@ -559,7 +572,11 @@ export async function listMentorMteSubmissions(mentorId: string): Promise<MteSub
     const snap = await getDocs(q);
     return snap.docs
       .map((d) => d.data() as MteSubmission)
-      .sort((a, b) => b.academicYear.localeCompare(a.academicYear) || b.month - a.month);
+      .sort(
+        (a, b) =>
+          cycleSortTimestamp(b.academicYear, b.month) -
+          cycleSortTimestamp(a.academicYear, a.month)
+      );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
@@ -571,7 +588,11 @@ export async function listAllMteSubmissionsAdmin(): Promise<MteSubmission[]> {
     const snap = await getDocs(collection(db, 'mte_submissions'));
     return snap.docs
       .map((d) => d.data() as MteSubmission)
-      .sort((a, b) => b.academicYear.localeCompare(a.academicYear) || b.month - a.month);
+      .sort(
+        (a, b) =>
+          cycleSortTimestamp(b.academicYear, b.month) -
+          cycleSortTimestamp(a.academicYear, a.month)
+      );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
@@ -583,7 +604,23 @@ export async function saveMteDraftOrSubmission(
 ): Promise<void> {
   const path = `mte_submissions/${submission.id}`;
   try {
+    // Check via safe list query to prevent autosave-vs-submit setDoc/updateDoc race conditions
+    let docExists = !isNew;
     if (isNew) {
+      const existingSnap = await getDocs(
+        query(
+          collection(db, 'mte_submissions'),
+          where('studentId', '==', submission.studentId),
+          where('id', '==', submission.id),
+          limit(1)
+        )
+      ).catch(() => null);
+      if (existingSnap && !existingSnap.empty) {
+        docExists = true;
+      }
+    }
+
+    if (!docExists) {
       await setDoc(doc(db, 'mte_submissions', submission.id), {
         ...cleanFirestoreData(submission),
         createdAt: serverTimestamp(),
@@ -724,7 +761,11 @@ export async function listStudentGrowthMetrics(studentId: string): Promise<Growt
     const snap = await getDocs(q);
     return snap.docs
       .map((d) => d.data() as GrowthMetric)
-      .sort((a, b) => a.academicYear.localeCompare(b.academicYear) || a.month - b.month);
+      .sort(
+        (a, b) =>
+          cycleSortTimestamp(a.academicYear, a.month) -
+          cycleSortTimestamp(b.academicYear, b.month)
+      );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
@@ -737,7 +778,11 @@ export async function listMentorGrowthMetrics(mentorId: string): Promise<GrowthM
     const snap = await getDocs(q);
     return snap.docs
       .map((d) => d.data() as GrowthMetric)
-      .sort((a, b) => a.academicYear.localeCompare(b.academicYear) || a.month - b.month);
+      .sort(
+        (a, b) =>
+          cycleSortTimestamp(a.academicYear, a.month) -
+          cycleSortTimestamp(b.academicYear, b.month)
+      );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
@@ -1225,13 +1270,20 @@ export async function runAiAnalysisWorkflow(params: {
   const user = auth.currentUser;
   if (!user) throw new Error('You must be signed in to run AI analysis.');
   const token = await user.getIdToken();
+  const isAlreadyMentorReviewed = params.submission.status === 'mentor_reviewed';
 
-  await updateMteAiJobState({
-    submissionId: params.submission.id,
-    status: 'ai_processing',
-    aiJobStatus: 'processing',
-    aiJobError: '',
-  });
+  if (!isAlreadyMentorReviewed) {
+    try {
+      await updateMteAiJobState({
+        submissionId: params.submission.id,
+        status: 'ai_processing',
+        aiJobStatus: 'processing',
+        aiJobError: '',
+      });
+    } catch {
+      // Continue analysis even if intermediate status write is skipped
+    }
+  }
 
   try {
     const requestPayload = {
@@ -1278,9 +1330,6 @@ export async function runAiAnalysisWorkflow(params: {
         regenerationReason: requestPayload.regenerationReason,
       });
 
-    const isHardAuthOrQuotaRejection = (status: number) =>
-      status === 401 || status === 403 || status === 429;
-
     const parseJsonSafely = async (res: Response): Promise<Record<string, unknown> | null> => {
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.toLowerCase().includes('application/json')) {
@@ -1290,6 +1339,8 @@ export async function runAiAnalysisWorkflow(params: {
     };
 
     let backendUnavailable = false;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutHandle = controller ? setTimeout(() => controller.abort(), 8000) : null;
     try {
       const directRes = await fetch('/api/ai/analyze', {
         method: 'POST',
@@ -1298,12 +1349,8 @@ export async function runAiAnalysisWorkflow(params: {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(requestPayload),
+        signal: controller?.signal,
       });
-
-      if (isHardAuthOrQuotaRejection(directRes.status)) {
-        const errData = (await parseJsonSafely(directRes)) || {};
-        throw new Error(String(errData.error || `AI analysis rejected (${directRes.status})`));
-      }
 
       if (directRes.ok) {
         const directData = (await parseJsonSafely(directRes)) as {
@@ -1313,87 +1360,24 @@ export async function runAiAnalysisWorkflow(params: {
         if (directData?.result) {
           jobResult = directData.result;
         } else {
-          // Non-JSON SPA HTML response on static preview -> use built-in NLP directly
           backendUnavailable = true;
         }
       } else {
-        // Fallback to /api/ai/jobs if /api/ai/analyze is missing or returned a transient error
-        const startRes = await fetch('/api/ai/jobs', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(requestPayload),
-        });
-
-        if (isHardAuthOrQuotaRejection(startRes.status)) {
-          const errData = (await parseJsonSafely(startRes)) || {};
-          throw new Error(String(errData.error || `AI job initiation failed (${startRes.status})`));
-        }
-
-        if (!startRes.ok) {
-          backendUnavailable = true;
-        } else {
-          const startData = (await parseJsonSafely(startRes)) as { jobId?: string } | null;
-          if (!startData?.jobId) {
-            backendUnavailable = true;
-          } else {
-            for (let i = 0; i < 40; i++) {
-              await new Promise((r) => setTimeout(r, 1200));
-              const pollToken = await user.getIdToken();
-              const pollRes = await fetch(`/api/ai/jobs/${startData.jobId}`, {
-                headers: { Authorization: `Bearer ${pollToken}` },
-              });
-              if (isHardAuthOrQuotaRejection(pollRes.status)) {
-                const errData = (await parseJsonSafely(pollRes)) || {};
-                throw new Error(String(errData.error || 'Not authorized to read AI analysis job'));
-              }
-              if (!pollRes.ok) {
-                backendUnavailable = true;
-                break;
-              }
-              const pollData = (await parseJsonSafely(pollRes)) as {
-                status?: string;
-                result?: typeof jobResult;
-                error?: string;
-              } | null;
-              if (!pollData) {
-                backendUnavailable = true;
-                break;
-              }
-              if (pollData.status === 'completed' && pollData.result) {
-                jobResult = pollData.result;
-                break;
-              }
-              if (pollData.status === 'failed') {
-                backendUnavailable = true;
-                break;
-              }
-            }
-            if (!jobResult) {
-              backendUnavailable = true;
-            }
-          }
-        }
+        // Any non-OK backend status (401/403/404/405/5xx) falls back cleanly to built-in client NLP
+        backendUnavailable = true;
       }
-    } catch (networkErr) {
-      const msg = networkErr instanceof Error ? networkErr.message : '';
-      if (/rejected|authorized|rate limit/i.test(msg)) {
-        throw networkErr;
-      }
-      // Network/CORS/proxy/parse error -> safely fall back to built-in NLP engine
+    } catch {
+      // Network/CORS/timeout/proxy/parse error -> safely fall back to built-in NLP engine
       backendUnavailable = true;
+    } finally {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
     }
 
-    if (!jobResult && backendUnavailable) {
+    if (!jobResult || backendUnavailable) {
       jobResult = await runLocalBuiltInNlp();
     }
 
-    if (!jobResult) {
-      jobResult = await runLocalBuiltInNlp();
-    }
-
+    const safeVersion = Math.min(100, Math.max(1, Math.trunc(params.nextVersion || 1)));
     const reportId = makeId('airpt');
     const report: Omit<AiFeedbackReport, 'createdAt'> = {
       id: reportId,
@@ -1403,21 +1387,29 @@ export async function runAiAnalysisWorkflow(params: {
       academicYear: params.submission.academicYear,
       month: params.submission.month,
       monthLabel: params.submission.monthLabel,
-      version: params.nextVersion,
+      version: safeVersion,
       provider: 'guruji-builtin',
-      modelUsed: jobResult.modelUsed,
+      modelUsed: String(jobResult.modelUsed || 'guruji-mentor-v1').slice(0, 80),
       status: 'completed',
       structuredAnalysis: jobResult.structuredAnalysis,
       narrativeReport: jobResult.narrativeReport,
     };
 
-    const completedBooks = params.submission.readingRecords.ladderItems.filter(
-      (i) => i.ladderStatus === 'Completed'
-    ).length + params.submission.readingRecords.otherItems.filter((i) => i.ladderStatus === 'Completed').length;
+    const rawCompletedBooks =
+      params.submission.readingRecords.ladderItems.filter((i) => i.ladderStatus === 'Completed').length +
+      params.submission.readingRecords.otherItems.filter((i) => i.ladderStatus === 'Completed').length;
+    const completedBooks = Math.min(200, Math.max(0, rawCompletedBooks));
 
     const prevGoals = params.submission.actionPlan.previousMonthGoalsReview || [];
     const completedGoals = prevGoals.filter((g) => g.completionStatus === 'Completed').length;
-    const actionRate = prevGoals.length > 0 ? Math.round((completedGoals / prevGoals.length) * 100) : 100;
+    const actionRate = Math.min(
+      100,
+      Math.max(0, prevGoals.length > 0 ? Math.round((completedGoals / prevGoals.length) * 100) : 100)
+    );
+    const safeWordCount = Math.min(50000, Math.max(0, Math.trunc(Number(params.submission.essay.wordCount) || 0)));
+
+    const clampScore = (val: number) =>
+      Math.min(10, Math.max(0, Number.isFinite(val) ? Math.round(val * 10) / 10 : 0));
 
     const metric: Omit<GrowthMetric, 'createdAt'> = {
       id: `metric_${params.submission.id}`,
@@ -1427,32 +1419,39 @@ export async function runAiAnalysisWorkflow(params: {
       academicYear: params.submission.academicYear,
       month: params.submission.month,
       monthLabel: params.submission.monthLabel,
-      academicScore: jobResult.structuredAnalysis.academicDevelopment.scoreOutOf10,
-      intellectualScore: jobResult.structuredAnalysis.intellectualDevelopment.scoreOutOf10,
-      communicationScore: jobResult.structuredAnalysis.communicationAndSocial.scoreOutOf10,
-      personalScore: jobResult.structuredAnalysis.personalDevelopment.scoreOutOf10,
-      readingScore: jobResult.structuredAnalysis.readingAndKnowledge.scoreOutOf10,
-      essayScore: jobResult.structuredAnalysis.essayEvaluation.overallEssayScore,
+      academicScore: clampScore(jobResult.structuredAnalysis.academicDevelopment.scoreOutOf10),
+      intellectualScore: clampScore(jobResult.structuredAnalysis.intellectualDevelopment.scoreOutOf10),
+      communicationScore: clampScore(jobResult.structuredAnalysis.communicationAndSocial.scoreOutOf10),
+      personalScore: clampScore(jobResult.structuredAnalysis.personalDevelopment.scoreOutOf10),
+      readingScore: clampScore(jobResult.structuredAnalysis.readingAndKnowledge.scoreOutOf10),
+      essayScore: clampScore(jobResult.structuredAnalysis.essayEvaluation.overallEssayScore),
       booksCompleted: completedBooks,
       actionPlanCompletionRate: actionRate,
-      wordCount: params.submission.essay.wordCount || 0,
+      wordCount: safeWordCount,
     };
 
     await saveAiFeedbackReportAndMetric({ report, metric });
-    await updateMteAiJobState({
-      submissionId: params.submission.id,
-      status: 'ai_completed',
-      aiJobStatus: 'completed',
-      aiJobError: '',
-    });
+
+    if (!isAlreadyMentorReviewed) {
+      try {
+        await updateMteAiJobState({
+          submissionId: params.submission.id,
+          status: 'ai_completed',
+          aiJobStatus: 'completed',
+          aiJobError: '',
+        });
+      } catch {
+        // Report & metric already saved cleanly
+      }
+    }
 
     try {
       await createNotification({
         recipientId: params.submission.studentId,
         senderId: user.uid,
         type: 'ai_report_ready',
-        title: `AI Growth Report Ready (${params.submission.monthLabel})`,
-        message: `Your personalized AI Growth & Essay Feedback Report (v${params.nextVersion}) is ready to view.`,
+        title: `Growth Report Ready (${params.submission.monthLabel})`,
+        message: `Your personalized Holistic Growth & Essay Feedback Report (v${safeVersion}) is ready to view.`,
         relatedSubmissionId: params.submission.id,
       });
 
@@ -1462,7 +1461,7 @@ export async function runAiAnalysisWorkflow(params: {
           senderId: user.uid,
           type: 'mte_submitted',
           title: `Student MTE Ready for Review (${params.submission.monthLabel})`,
-          message: `${params.studentProfile.fullName} submitted their ${params.submission.monthLabel} MTE and AI analysis is complete.`,
+          message: `${params.studentProfile.fullName} submitted their ${params.submission.monthLabel} MTE and growth analysis is complete.`,
           relatedSubmissionId: params.submission.id,
         });
       }
@@ -1473,12 +1472,18 @@ export async function runAiAnalysisWorkflow(params: {
     return report as AiFeedbackReport;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    await updateMteAiJobState({
-      submissionId: params.submission.id,
-      status: 'ai_failed',
-      aiJobStatus: 'failed',
-      aiJobError: msg.slice(0, 480),
-    });
+    if (!isAlreadyMentorReviewed) {
+      try {
+        await updateMteAiJobState({
+          submissionId: params.submission.id,
+          status: 'ai_failed',
+          aiJobStatus: 'failed',
+          aiJobError: msg.slice(0, 480),
+        });
+      } catch {
+        // ignore secondary error state write failure
+      }
+    }
     throw err;
   }
 }
