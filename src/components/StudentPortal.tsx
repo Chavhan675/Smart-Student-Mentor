@@ -16,9 +16,11 @@ import {
 import {
   createEmptyMteDraft,
   cycleSortTimestamp,
+  extractPlainSuggestionSteps,
   formatSubmissionStatus,
   generateUniqueEssayId,
   getLiveCyclePreset,
+  stripMarkdownTokens,
 } from '../lib/mte-utils.ts';
 import { studentRegistrationSchema } from '../lib/validation.ts';
 import {
@@ -217,21 +219,37 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
     }
   };
 
-  // Automatically recover any stuck ai_failed or reportless submitted MTE once per session
+  // Automatically recover stuck reports and upgrade legacy jumbled reports once per session
   useEffect(() => {
     if (editingCycle || retryingId) return;
-    const stuckSubmission = submissions.find(
-      (s) =>
-        !autoRecoveredRef.current.has(s.id) &&
-        (s.status === 'ai_failed' ||
-          s.aiJobStatus === 'failed' ||
-          (s.status === 'submitted' && !aiReports.some((r) => r.submissionId === s.id)))
-    );
-    if (!stuckSubmission) return;
+    const targetSubmission = submissions.find((s) => {
+      if (autoRecoveredRef.current.has(s.id)) return false;
+      if (s.status === 'ai_failed' || s.aiJobStatus === 'failed') return true;
+      if (s.status === 'draft') return false;
 
-    autoRecoveredRef.current.add(stuckSubmission.id);
-    setRetryingId(stuckSubmission.id);
-    void triggerAiForSubmission(stuckSubmission, 'Automatic growth report recovery').finally(() => {
+      const subReports = aiReports
+        .filter((r) => r.submissionId === s.id)
+        .sort((a, b) => b.version - a.version);
+      const latestSubReport = subReports[0];
+      if (!latestSubReport) return true;
+
+      const evalData = latestSubReport.structuredAnalysis?.essayEvaluation;
+      const essayArea = latestSubReport.structuredAnalysis?.improvementAreas?.[0];
+      const legacyText = [
+        evalData?.detailedEvaluation || '',
+        essayArea?.howToImprove || '',
+        essayArea?.whatNeedsImprovement || '',
+      ].join(' ');
+      const isLegacyReport =
+        !evalData?.understoodMteMessage ||
+        /\*\*|Goal check:|Strategy to improve:|blends clear personal voice/i.test(legacyText);
+      return isLegacyReport;
+    });
+    if (!targetSubmission) return;
+
+    autoRecoveredRef.current.add(targetSubmission.id);
+    setRetryingId(targetSubmission.id);
+    void triggerAiForSubmission(targetSubmission, 'Refresh clear NLP suggestions').finally(() => {
       setRetryingId('');
     });
   }, [submissions, aiReports, editingCycle, retryingId]);
@@ -503,20 +521,34 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                       </span>
                     </div>
 
-                    {/* What You Shared & Essay Comparison */}
+                    {/* What You Shared & Easy Next Steps */}
                     <div className="pb-4 border-b border-slate-200 dark:border-slate-800 space-y-2">
                       <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        Essay Comparison &amp; Next Step
+                        Essay Comparison &amp; Easy Steps
                       </p>
                       <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
-                        {latestReport.structuredAnalysis.essayEvaluation.comparisonSummary ||
-                          latestReport.structuredAnalysis.essayEvaluation.detailedEvaluation}
+                        {stripMarkdownTokens(
+                          latestReport.structuredAnalysis.essayEvaluation.comparisonSummary ||
+                            latestReport.structuredAnalysis.essayEvaluation.detailedEvaluation
+                        )}
                       </p>
-                      {latestReport.structuredAnalysis.improvementAreas[0]?.practicalAction && (
-                        <p className="text-xs text-[#0F5C4D] dark:text-teal-400 leading-relaxed">
-                          Next step: {latestReport.structuredAnalysis.improvementAreas[0].practicalAction}
-                        </p>
-                      )}
+                      {(() => {
+                        const essayArea =
+                          latestReport.structuredAnalysis.improvementAreas.find((a) =>
+                            a.areaTitle.toLowerCase().includes('essay')
+                          ) || latestReport.structuredAnalysis.improvementAreas[0];
+                        const steps = extractPlainSuggestionSteps(
+                          essayArea?.howToImprove || essayArea?.practicalAction
+                        );
+                        if (steps.length === 0) return null;
+                        return (
+                          <ol className="list-decimal pl-4 space-y-1 text-xs text-[#0F5C4D] dark:text-teal-400 leading-relaxed">
+                            {steps.slice(0, 3).map((step, idx) => (
+                              <li key={idx}>{step}</li>
+                            ))}
+                          </ol>
+                        );
+                      })()}
                     </div>
 
                     <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
@@ -954,6 +986,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                   latestReport.structuredAnalysis.improvementAreas.find((a) =>
                     a.areaTitle.toLowerCase().includes('essay')
                   ) || latestReport.structuredAnalysis.improvementAreas[0];
+                const suggestionSteps = extractPlainSuggestionSteps(
+                  essayArea?.howToImprove || essayArea?.practicalAction
+                );
 
                 return (
                   <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 md:p-8 space-y-5">
@@ -980,7 +1015,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                           What You Shared in Your MTE
                         </p>
                         <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                          {essayEval.understoodMteMessage}
+                          {stripMarkdownTokens(essayEval.understoodMteMessage)}
                         </p>
                       </div>
                     )}
@@ -990,18 +1025,27 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                         Comparison With Previous Essay
                       </p>
                       <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                        {essayEval.comparisonSummary || essayEval.detailedEvaluation}
+                        {stripMarkdownTokens(essayEval.comparisonSummary || essayEval.detailedEvaluation)}
                       </p>
                     </div>
 
-                    {essayArea?.practicalAction && (
-                      <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1">
+                    {(suggestionSteps.length > 0 || essayArea?.whatNeedsImprovement) && (
+                      <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
                         <p className="text-xs font-semibold text-[#0F5C4D] dark:text-teal-400">
-                          Next Step
+                          Easy Steps for Your Next Essay
                         </p>
-                        <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
-                          {essayArea.practicalAction}
-                        </p>
+                        {essayArea?.whatNeedsImprovement && (
+                          <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                            {stripMarkdownTokens(essayArea.whatNeedsImprovement)}
+                          </p>
+                        )}
+                        {suggestionSteps.length > 0 && (
+                          <ol className="list-decimal pl-5 space-y-1 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                            {suggestionSteps.map((step, idx) => (
+                              <li key={idx}>{step}</li>
+                            ))}
+                          </ol>
+                        )}
                       </div>
                     )}
                   </div>

@@ -459,11 +459,22 @@ export function splitHumanSentences(text: string): string[] {
     .filter((s) => s.length >= 4);
 }
 
+export function cleanReadableText(text: string): string {
+  return String(text || '')
+    .replace(/\*\*|__|~~|`/g, '')
+    .replace(/(^|\s)[#*]+\s+/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function snippetText(text: string, maxLen = 140): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
+  const clean = cleanReadableText(text);
   if (!clean) return '';
   if (clean.length <= maxLen) return clean;
-  return `${clean.slice(0, maxLen - 1).trim()}…`;
+  const slice = clean.slice(0, maxLen - 1);
+  const lastSpace = slice.lastIndexOf(' ');
+  const wordSafe = lastSpace > maxLen * 0.55 ? slice.slice(0, lastSpace) : slice;
+  return `${wordSafe.replace(/[,:;.\s]+$/, '')}…`;
 }
 
 function matchPhrases(normalizedLower: string, phrases: string[]): string[] {
@@ -834,24 +845,24 @@ export function analyzeEssayWithNlp(params: {
   const voiceHighlight = nlp.standoutSentence || openingSentence;
 
   const detailedEvaluation = [
-    `Your essay "${topic}" (${pluralize(nlp.wordCount, 'word')}) expresses your own perspective clearly${
-      voiceHighlight ? `, especially when you wrote: "${voiceHighlight}".` : '.'
+    `Your essay "${topic}" (${pluralize(nlp.wordCount, 'word')}) is written in a clear, personal voice${
+      voiceHighlight ? ` — especially when you wrote: "${voiceHighlight}".` : '.'
     }`,
     discourseTotal >= 2
-      ? `You explained your ideas well with reasons and real examples.`
-      : `Add one "because..." reason and one short real-life example to make your main point stronger.`,
+      ? `You explained your points well using real reasons and examples.`
+      : `Your main idea is clear, and adding one "because..." reason with a real example will make it stronger.`,
     nlp.longSentences.length > 0
-      ? `Splitting long sentences like "${snippetText(longestSentenceSample, 75)}" into two short lines will make it easier to read.`
+      ? `Try breaking long sentences into shorter ones so every line is easy to read.`
       : !hasExplicitConclusion
-      ? `End with 1–2 clear lines stating what you learned and one small step for next month.`
-      : `Your ending ("${closingSentence}") leaves a clear final thought.`,
+      ? `Add 1–2 simple closing lines about what you learned and what you will do next month.`
+      : `Your closing lines give the essay a strong, clear finish.`,
   ]
     .filter(Boolean)
     .join(' ');
 
   const bookLearningIntegration = hasBookReferenceInEssay
-    ? `You connected "${booksRef || humanJoin(params.readingTitles) || 'your reading'}" directly inside your essay.`
-    : `Next time, mention one idea from "${booksRef || humanJoin(params.readingTitles) || 'your book/video'}" inside an essay paragraph.`;
+    ? `You connected "${booksRef || humanJoin(params.readingTitles) || 'your reading'}" nicely inside your essay.`
+    : `Next time, mention one simple lesson from "${booksRef || humanJoin(params.readingTitles) || 'your book or video'}" inside your essay.`;
 
   return {
     ...nlp,
@@ -1032,7 +1043,7 @@ export function understandFullMteMessage(params: {
     params.essayTopic || 'your reflection'
   );
   const essaySents = splitHumanSentences(params.essayContent);
-  const essayAnchor = selectStandoutHumanSentence(essaySents, []) || snippetText(params.essayContent, 125);
+  const essayAnchor = selectStandoutHumanSentence(essaySents, []) || snippetText(params.essayContent, 120);
 
   const weakestSub =
     params.subjects.length > 0
@@ -1043,47 +1054,49 @@ export function understandFullMteMessage(params: {
       ? [...params.subjects].sort((a, b) => b.selfAssessment - a.selfAssessment)[0]
       : null;
 
-  const mteCombined = [
-    ...params.subjects.map((s) => s.justification),
-    params.projectProgress,
-    params.difficultiesText,
-    params.habitReflection,
-  ]
-    .filter(Boolean)
-    .join(' ');
-  const mteUnderstood = understandStudentEntry(mteCombined, params.projectTitle || 'your studies');
+  const intentStatementMap: Record<StudentIntentKind, string> = {
+    focus_distraction: 'wanted to share how phone or daily distractions affected your study focus and how you are fixing it',
+    exam_anxiety: 'shared your honest feelings about exam pressure and how you want to stay calmer next time',
+    concept_confusion: 'explained which topics felt confusing and how you plan to understand them clearly',
+    practice_gap: 'highlighted that you need more hands-on practice and problem solving, not just reading notes',
+    time_pressure: 'explained how tight schedules affected your routine and how you want to plan your time better',
+    confidence_expression: 'shared your goal to speak and write with greater confidence',
+    sleep_stamina: 'explained how sleep, health, and daily energy affected your focus this month',
+    emotional_strain: 'shared personal pressure honestly so your mentor can support you in the right way',
+    project_building: 'described how you are building and testing your practical project step by step',
+    steady_momentum: 'shared your honest reflections and steady progress from this month',
+  };
+  const intentPlain = intentStatementMap[essayIntention.intent];
 
   const lines: string[] = [];
   if (essayAnchor) {
     lines.push(
-      `${firstName}, in your ${params.monthLabel} MTE and essay ("${params.essayTopic}"), you wanted to share that: ${essayIntention.plainMeaning.replace(/^You\s+/i, 'you ')} (shown when you wrote: "${essayAnchor}").`
+      `${firstName}, in "${cleanReadableText(params.essayTopic)}", you ${intentPlain}. Your main thought came through clearly when you wrote: "${essayAnchor}".`
     );
   } else {
-    lines.push(
-      `${firstName}, in your ${params.monthLabel} MTE, ${essayIntention.plainMeaning.replace(/^You\s+/i, 'you ')}`
-    );
+    lines.push(`${firstName}, in your ${params.monthLabel} MTE, you ${intentPlain}.`);
   }
 
-  const extraDetails: string[] = [];
+  const mtePoints: string[] = [];
   if (strongestSub && weakestSub && strongestSub.subjectName !== weakestSub.subjectName) {
-    extraDetails.push(
-      `you feel confident in ${strongestSub.subjectName} (${strongestSub.selfAssessment}/10) while finding ${weakestSub.subjectName} (${weakestSub.selfAssessment}/10) harder`
+    mtePoints.push(
+      `you feel confident in ${strongestSub.subjectName} (${strongestSub.selfAssessment}/10) and want to improve ${weakestSub.subjectName} (${weakestSub.selfAssessment}/10)`
     );
   } else if (strongestSub) {
-    extraDetails.push(`you are focusing on ${strongestSub.subjectName} (${strongestSub.selfAssessment}/10)`);
+    mtePoints.push(`you are focusing on ${strongestSub.subjectName} (${strongestSub.selfAssessment}/10)`);
   }
   if (params.projectTitle && params.projectProgress) {
-    extraDetails.push(`you are working on "${params.projectTitle}"`);
+    mtePoints.push(`you are working on "${params.projectTitle}"`);
   }
   if (params.difficultiesText.trim().length >= 6) {
-    extraDetails.push(mteUnderstood.plainMeaning.replace(/^You\s+/i, 'and '));
+    mtePoints.push(`you shared real challenges you are facing this month`);
   }
   if (params.comingGoalTitle) {
-    extraDetails.push(`your main goal ahead is "${params.comingGoalTitle}"`);
+    mtePoints.push(`your goal for next month is "${params.comingGoalTitle}"`);
   }
 
-  if (extraDetails.length > 0) {
-    lines.push(`Across your MTE, ${humanJoin(extraDetails)}.`);
+  if (mtePoints.length > 0) {
+    lines.push(`In your MTE answers, ${humanJoin(mtePoints)}.`);
   }
 
   return lines.join(' ');
@@ -1101,96 +1114,65 @@ export function buildEssayNlpSuggestions(params: {
 } {
   const { essayTopic, booksReferenced, readingTitles, diag } = params;
   const firstName = params.studentFirstName || 'You';
-  const readingAnchor = readingTitles[0] || booksReferenced || 'your Section 6 book or video';
+  const readingAnchor = readingTitles[0] || booksReferenced || 'the book or video you read';
   const discourseCount =
     diag.causalMatches.length + diag.contrastMatches.length + diag.exampleMatches.length;
-  const mainIdea = diag.salientKeyphrases[0] || essayTopic;
-  const anchorSentence = diag.standoutSentence || diag.openingSentence;
 
-  let focusTitle = `Essay Growth: Sharpening "${essayTopic}"`;
+  let focusTitle = `Simple Steps for Your Next Essay`;
   let whatNeedsImprovement = '';
   let howToImprove = '';
   let practicalAction = '';
   let howSuccessMeasured = '';
 
   if (diag.wordCount < 160 || diag.paragraphCount < 2) {
-    focusTitle = `Essay Flow: Expanding Your Thoughts on "${essayTopic}"`;
-    whatNeedsImprovement = `You wrote ${pluralize(diag.wordCount, 'word')} in ${pluralize(
-      diag.paragraphCount,
-      'paragraph'
-    )}, so your main idea around "${mainIdea}" ends before you can share a full real-life example.`;
-    howToImprove = `Strategy: (1) Keep your opening line ("${snippetText(
-      diag.openingSentence || essayTopic,
-      65
-    )}") as Paragraph 1. (2) Add Paragraph 2 starting with "For example, this month I..." to tell one real story. (3) In Paragraph 3, write 2–3 lines about "${readingAnchor}". (4) End with one habit for next month.`;
-    practicalAction = `Write 4 short paragraphs (around 220 words total) on "${essayTopic}" so every idea has breathing room.`;
-    howSuccessMeasured =
-      'Your next essay has 3–4 separated paragraphs, 200+ words, one real story, and a clear ending.';
+    focusTitle = `Essay Tip: Add One Real Example & 3–4 Short Paragraphs`;
+    whatNeedsImprovement = `Your essay is short (${pluralize(diag.wordCount, 'word')}), so adding one real story from your month will make your message clearer.`;
+    howToImprove = `Strategy: (1) Keep your opening paragraph about why "${essayTopic}" matters to you. (2) Add a second paragraph telling one real moment from your week ("For example, this month I..."). (3) Add 2 lines connecting "${readingAnchor}". (4) End with one habit for next month.`;
+    practicalAction = `Write 3–4 short paragraphs (around 200 words) with one real story from your week.`;
+    howSuccessMeasured = 'Your next essay has 3–4 paragraphs and one clear real-life example.';
   } else if (!diag.hasBookReferenceInEssay) {
-    focusTitle = `Essay Connection: Linking "${readingAnchor}" to "${essayTopic}"`;
-    whatNeedsImprovement = `Your thoughts on "${mainIdea}" sound sincere, but the essay does not yet show how "${readingAnchor}" connects to your own life.`;
-    howToImprove = `Strategy: (1) Pick just one line or lesson you liked in "${readingAnchor}". (2) Write it in your own simple words inside Paragraph 3. (3) Add one sentence starting with "I saw this in my own life when..." to connect it to "${essayTopic}".`;
-    practicalAction = `In Paragraph 3 of your next essay, link one lesson from "${readingAnchor}" directly to a moment from your week.`;
-    howSuccessMeasured =
-      'A reader can clearly see both your personal story and one specific idea from your reading.';
+    focusTitle = `Essay Tip: Connect Your Reading Inside the Essay`;
+    whatNeedsImprovement = `Your thoughts are sincere, and mentioning one lesson from "${readingAnchor}" inside your essay will make it even stronger.`;
+    howToImprove = `Strategy: (1) Pick one simple lesson from "${readingAnchor}". (2) Write it in your own words in the middle of your essay. (3) Explain in one line how you used that idea this month.`;
+    practicalAction = `Mention one real lesson from "${readingAnchor}" inside your next essay.`;
+    howSuccessMeasured = 'Your essay connects your own experience with one lesson from your reading.';
   } else if (discourseCount < 3 || diag.contrastMatches.length === 0) {
-    focusTitle = `Essay Depth: Explaining "Why" and Real-Life Challenges in "${essayTopic}"`;
-    whatNeedsImprovement = `You share good points around "${mainIdea}", and adding simple connecting words ("because", "for example", "however") will help the reader feel why this mattered to you.`;
-    howToImprove = `Strategy: (1) Read your middle line ("${snippetText(
-      diag.midPointSentence || anchorSentence,
-      70
-    )}"). (2) Right after it, add "This happened because..." (3) Add one honest "However, at first it was hard because..." sentence to show real-life balance.`;
-    practicalAction = `After each main point in your essay, add one "because..." reason and one "for example..." moment from your week.`;
-    howSuccessMeasured =
-      'Your essay naturally explains why things happened and includes at least one real challenge you handled.';
+    focusTitle = `Essay Tip: Explain "Why" With Simple Examples`;
+    whatNeedsImprovement = `You shared good ideas — adding simple words like "because", "for example", or "however" will help readers follow your story easily.`;
+    howToImprove = `Strategy: (1) After your main point, write "This happened because..." to explain why. (2) Add one "For example..." moment from your college or hostel week. (3) Share one real challenge you faced and how you handled it.`;
+    practicalAction = `Add one "because..." reason and one "for example..." moment after your main points.`;
+    howSuccessMeasured = 'Every main point includes a clear reason and a real-life example.';
   } else if (diag.longSentences.length > 0 || diag.vagueFillersFound.length >= 2 || !diag.hasExplicitConclusion) {
-    focusTitle = `Essay Clarity: Making "${essayTopic}" Crisp & Memorable`;
+    focusTitle = `Essay Tip: Keep Sentences Short & End Clearly`;
     whatNeedsImprovement =
       diag.longSentences.length > 0
-        ? `Your long line ("${snippetText(
-            diag.longestSentenceSample,
-            75
-          )}") packs too many thoughts together, making strong ideas harder to catch.`
+        ? `Your ideas are strong, and splitting very long sentences into shorter ones will make your essay much easier to read.`
         : diag.vagueFillersFound.length >= 2
-        ? `Phrases like "${diag.vagueFillersFound
-            .slice(0, 2)
-            .join('" and "')}" are a little general compared to your specific ideas on "${mainIdea}".`
-        : `Your middle ideas around "${mainIdea}" are strong, and a warmer 2-sentence ending will leave a clearer takeaway.`;
+        ? `Replacing general phrases like "${diag.vagueFillersFound[0]}" with one specific detail from your week will make your writing sharper.`
+        : `Your middle story is clear — adding a 2-line ending will leave a stronger final message.`;
     howToImprove =
       diag.longSentences.length > 0
-        ? `Strategy: (1) Read your draft out loud once. (2) Every time you pause for breath—especially in "${snippetText(
-            diag.longestSentenceSample,
-            60
-          )}"—put a full stop and start a fresh sentence. (3) End with "Next month, I will practice...".`
-        : `Strategy: (1) Spot any general phrase (${
-            diag.vagueFillersFound[0] || 'like "many things"'
-          }) and replace it with one exact number, subject, or moment. (2) End your final paragraph with 2 clear lines: what you learned and what you will do next.`;
+        ? `Strategy: (1) Read your essay aloud once. (2) Split any sentence that feels too long into two short sentences. (3) End with one clear habit you will practice next month.`
+        : `Strategy: (1) Replace general words with one real example or number from your week. (2) End with two clear lines: what you learned and what you will do next month.`;
     practicalAction =
       diag.longSentences.length > 0
-        ? `Read your essay aloud once and split any 30+ word sentence into two short, clear lines.`
-        : `Replace general phrases with one real detail and end with a 2-sentence personal takeaway on "${essayTopic}".`;
-    howSuccessMeasured =
-      'Every sentence reads smoothly in one breath and your ending states one clear next step.';
+        ? `Read your draft once and split long sentences into short, clear lines.`
+        : `Use specific details from your week and end with one clear lesson.`;
+    howSuccessMeasured = 'Every sentence reads cleanly and ends with a clear takeaway.';
   } else {
-    focusTitle = `Essay Craft: Deepening Perspective on "${essayTopic}"`;
-    whatNeedsImprovement = `Your essay already blends clear personal voice ("${snippetText(
-      anchorSentence,
-      65
-    )}") with "${readingAnchor}"—your next step is testing a gentle second viewpoint.`;
-    howToImprove = `Strategy: (1) Keep your natural storytelling tone around "${mainIdea}". (2) Before your conclusion, add 2 lines starting with "Some people feel..., yet in my experience...". (3) Close with how you will apply this next month.`;
-    practicalAction = `Keep your personal voice and add one "Some might say..., yet I noticed..." reflection before your conclusion.`;
-    howSuccessMeasured =
-      'Essay maintains >= 8.5/10 clarity while showing thoughtful balance between two viewpoints.';
+    focusTitle = `Essay Tip: Strong Writing — One Small Way to Grow`;
+    whatNeedsImprovement = `Your essay on "${essayTopic}" already reads clearly and connects nicely with "${readingAnchor}".`;
+    howToImprove = `Strategy: (1) Keep your natural, honest storytelling style. (2) Before your conclusion, add 1–2 lines about a different viewpoint (for example: "Some people give up early, yet I noticed..."). (3) Close with one small step you will take next month.`;
+    practicalAction = `Keep your clear voice and add one short "Some people feel..., yet I noticed..." thought before your ending.`;
+    howSuccessMeasured = 'Your essay stays clear while showing both your view and another perspective.';
   }
 
   const primaryEssayImprovementArea: ImprovementAreaDetail = {
     areaTitle: focusTitle,
-    whatStudentIsDoing: `${firstName} wrote ${pluralize(diag.wordCount, 'word')} on "${essayTopic}"${
-      anchorSentence ? `, highlighting "${snippetText(anchorSentence, 80)}"` : ''
-    }.`,
+    whatStudentIsDoing: `${firstName} wrote ${pluralize(diag.wordCount, 'word')} on "${essayTopic}".`,
     whatNeedsImprovement,
     whyItMatters:
-      'Writing in simple, clear words helps you organize your own thoughts, express yourself confidently, and learn deeper from every experience.',
+      'Simple, clear writing helps everyone understand your ideas easily.',
     howToImprove,
     practicalAction,
     howSuccessMeasured,

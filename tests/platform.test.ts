@@ -21,6 +21,7 @@ import {
   cycleSortTimestamp,
   evaluateCompletedSections,
   evaluateEssayReadiness,
+  extractPlainSuggestionSteps,
   formatSubmissionStatus,
   generateUniqueEssayId,
   getLiveCyclePreset,
@@ -492,7 +493,7 @@ describe('Guruji Education Foundation — MTE & Validation Tests', () => {
       writtenInOwnWords: true,
       readingTitles: ['Deep Work'],
     });
-    expect(longSentenceDraft.headline).toContain('rhythm');
+    expect(longSentenceDraft.headline.toLowerCase()).toContain('short');
 
     const styleDiag = analyzeHumanText(
       'Earlier this month, I watched a lot of videos and did very good work on things like that.\n\nBecause the lab report was written by our team after testing three moisture sensors across wet and dry soil trays, however, I noticed how checking every single wire carefully prevented measurement errors during the live demonstration for our mentors.',
@@ -940,6 +941,66 @@ describe('Guruji Education Foundation — MTE & Validation Tests', () => {
     expect(evalDetail.understoodMteMessage).toContain('Prathmesh');
     expect(evalDetail.understoodMteMessage).toContain('Algorithms');
     expect(report.narrativeReport.overallGrowthReflection).toContain('Prathmesh');
+  });
+
+  it('produces straight, easy-to-understand NLP suggestions with zero markdown or mid-word truncation', async () => {
+    const { runMteAiAnalysis } = await import('../server/ai-engine.ts');
+
+    const draft = createEmptyMteDraft({
+      id: 'mte_plain_nlp_test',
+      studentId: 'stu_plain',
+      studentName: 'Prathmesh Ghodke',
+      cycleId: 'cycle_20262027_m11',
+      academicYear: '2026-2027',
+      month: 11,
+      monthLabel: 'November 2026',
+    });
+    draft.status = 'submitted';
+    draft.readingRecords.ladderItems = [
+      {
+        title: 'Shyamchi Aai',
+        mediaType: 'Book',
+        isLadder: true,
+        ladderStatus: 'Completed',
+        reviewSummary: 'Taught perseverance and simple values.',
+      },
+    ];
+    draft.essay = {
+      topic: 'My Journey',
+      booksReferenced: 'Shyamchi Aai',
+      content:
+        'Growing up in a small village taught me patience and hard work. However, I believe that difficulties are not reasons to stop moving forward in life or give up on studies.\n\nWhen I read Shyamchi Aai, I learned how small acts of discipline build courage every day. For example, this month I followed my morning timetable even when exams felt tiring.\n\n**My journey has just begun, and my best chapters are yet to be written.**',
+      wordCount: 73,
+      writtenInOwnWords: true,
+    };
+
+    const report = await runMteAiAnalysis({
+      model: 'guruji-mentor-v1',
+      studentProfile: {
+        fullName: 'Prathmesh Ghodke',
+        institution: 'SGGS Nanded',
+        courseOrGrade: 'B.Tech',
+        academicYear: '2026-2027',
+      },
+      currentSubmission: draft as unknown as Record<string, unknown>,
+      historicalSubmissions: [],
+      previousReports: [],
+      previousMentorFeedback: [],
+    });
+
+    const evalDetail = report.structuredAnalysis.essayEvaluation;
+    const essayArea = report.structuredAnalysis.improvementAreas[0];
+
+    expect(evalDetail.detailedEvaluation).not.toContain('**');
+    expect(evalDetail.understoodMteMessage).not.toContain('**');
+    expect(evalDetail.detailedEvaluation).not.toContain('mov…');
+    expect(essayArea.howToImprove).not.toContain('Goal check:');
+    expect(essayArea.howToImprove).not.toContain('>= 8.5');
+
+    const steps = extractPlainSuggestionSteps(essayArea.howToImprove);
+    expect(steps.length).toBeGreaterThanOrEqual(2);
+    expect(steps[0]).not.toMatch(/^Strategy/i);
+    expect(steps.join(' ')).not.toContain('**');
   });
 });
 

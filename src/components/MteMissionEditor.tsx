@@ -16,6 +16,7 @@ import {
   countWords,
   evaluateCompletedSections,
   evaluateEssayReadiness,
+  extractPlainSuggestionSteps,
   generateUniqueEssayId,
   MTE_MISSIONS,
 } from '../lib/mte-utils.ts';
@@ -1659,13 +1660,21 @@ export const MteMissionEditor: React.FC<MteMissionEditorProps> = ({
                           </span>
                         </div>
 
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
                             {liveCoach.primarySuggestion}
                           </p>
-                          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            {liveCoach.secondarySuggestion}
-                          </p>
+                          {(() => {
+                            const coachSteps = extractPlainSuggestionSteps(liveCoach.secondarySuggestion);
+                            if (coachSteps.length === 0) return null;
+                            return (
+                              <ol className="list-decimal pl-5 space-y-1 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                                {coachSteps.map((step, idx) => (
+                                  <li key={idx}>{step}</li>
+                                ))}
+                              </ol>
+                            );
+                          })()}
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">

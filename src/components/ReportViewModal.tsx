@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
 import { FileSpreadsheet, MessageSquare, Printer, RefreshCw, Send, X } from 'lucide-react';
 import { exportSubmissionToExcel } from '../lib/excel-export.ts';
-import { formatSubmissionStatus, generateUniqueEssayId } from '../lib/mte-utils.ts';
+import {
+  extractPlainSuggestionSteps,
+  formatSubmissionStatus,
+  generateUniqueEssayId,
+  stripMarkdownTokens,
+} from '../lib/mte-utils.ts';
 import { postMteMessage } from '../lib/firestore-service.ts';
 import { mteMessageSchema } from '../lib/validation.ts';
 import type {
@@ -274,16 +279,21 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                       });
                     const prevEssayId = essayEval.previousEssayId || null;
                     const delta = essayEval.scoreDeltaFromPrevious;
-                    const understoodText =
+                    const understoodText = stripMarkdownTokens(
                       essayEval.understoodMteMessage ||
-                      currentAi.narrativeReport.overallGrowthReflection;
-                    const comparisonText =
+                        currentAi.narrativeReport.overallGrowthReflection
+                    );
+                    const comparisonText = stripMarkdownTokens(
                       essayEval.comparisonSummary ||
-                      currentAi.narrativeReport.comparisonWithPreviousMte;
+                        currentAi.narrativeReport.comparisonWithPreviousMte
+                    );
                     const essayArea =
                       currentAi.structuredAnalysis.improvementAreas.find((a) =>
                         a.areaTitle.toLowerCase().includes('essay')
                       ) || currentAi.structuredAnalysis.improvementAreas[0];
+                    const suggestionSteps = extractPlainSuggestionSteps(
+                      essayArea?.howToImprove || essayArea?.practicalAction
+                    );
 
                     return (
                       <>
@@ -390,25 +400,34 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                           </p>
                         </section>
 
-                        {/* 3. Clear Essay Feedback & Next Step */}
+                        {/* 3. Clear Essay Feedback & Easy Steps */}
                         <section className="p-6 border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
                           <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-                            Essay Feedback &amp; Next Step
+                            Essay Feedback &amp; Suggestions
                           </h3>
                           <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                            {essayEval.detailedEvaluation}
+                            {stripMarkdownTokens(essayEval.detailedEvaluation)}
                           </p>
                           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            {essayEval.bookLearningIntegration}
+                            {stripMarkdownTokens(essayEval.bookLearningIntegration)}
                           </p>
-                          {(essayArea?.practicalAction || essayArea?.whatNeedsImprovement) && (
-                            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1">
+                          {(suggestionSteps.length > 0 || essayArea?.whatNeedsImprovement) && (
+                            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
                               <p className="text-xs font-semibold text-[#0F5C4D] dark:text-teal-400">
-                                Next Step for Your Next Essay
+                                Easy Steps for Your Next Essay
                               </p>
-                              <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
-                                {essayArea?.practicalAction || essayArea?.whatNeedsImprovement}
-                              </p>
+                              {essayArea?.whatNeedsImprovement && (
+                                <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                                  {stripMarkdownTokens(essayArea.whatNeedsImprovement)}
+                                </p>
+                              )}
+                              {suggestionSteps.length > 0 && (
+                                <ol className="list-decimal pl-5 space-y-1 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                                  {suggestionSteps.map((step, idx) => (
+                                    <li key={idx}>{step}</li>
+                                  ))}
+                                </ol>
+                              )}
                             </div>
                           )}
                         </section>

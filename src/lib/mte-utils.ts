@@ -321,6 +321,25 @@ export function evaluateEssayReadiness(params: {
   ];
 }
 
+export function stripMarkdownTokens(text?: string): string {
+  if (!text) return '';
+  return text
+    .replace(/\*\*|__|~~|`/g, '')
+    .replace(/(^|\s)[#*]+\s+/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractPlainSuggestionSteps(strategyText?: string): string[] {
+  if (!strategyText) return [];
+  const cleaned = stripMarkdownTokens(strategyText)
+    .replace(/^Strategy(?:\s+to\s+improve)?:\s*/i, '')
+    .trim();
+  if (!cleaned) return [];
+  const matches = cleaned.split(/\(\d+\)\s*/).map((s) => s.trim()).filter(Boolean);
+  return matches.length > 0 ? matches : [cleaned];
+}
+
 export function buildLiveEssaySuggestions(params: {
   topic: string;
   booksReferenced: string;
@@ -346,74 +365,71 @@ export function buildLiveEssaySuggestions(params: {
   const checks = evaluateEssayReadiness(params);
   const readingCheck = checks.find((c) => c.id === 'reading');
   const reasoningCheck = checks.find((c) => c.id === 'reasoning');
-  const readingTitle = params.readingTitles[0] || params.booksReferenced || 'your Section 6 reading';
+  const readingTitle = params.readingTitles[0] || params.booksReferenced || 'your book or video';
   const topicLabel = params.topic.trim() || 'your chosen topic';
-  const firstLine = sentences[0] ? (sentences[0].length > 65 ? `${sentences[0].slice(0, 62).trim()}…` : sentences[0]) : '';
 
   if (words < 40) {
     return {
       headline: 'Start with a natural opening hook',
-      primarySuggestion: `Begin by writing 2–3 simple lines about why "${topicLabel}" matters to you personally this month.`,
+      primarySuggestion: `Write 2–3 simple lines about why "${topicLabel}" matters to you.`,
       secondarySuggestion:
-        'Strategy: (1) Write why this topic matters to you. (2) Tell 1 real story from your week. (3) Add 1 lesson from your book/video. (4) End with 1 habit for next month.',
+        'Strategy: (1) Explain why this topic matters to you. (2) Tell 1 real story from your week. (3) Add 1 lesson from your book/video. (4) End with 1 habit for next month.',
     };
   }
 
   if (paragraphs.length < 2 || words < 140) {
     return {
-      headline: 'Give your thoughts room across paragraphs',
-      primarySuggestion: `Break your ${words}-word draft on "${topicLabel}" into 3–4 short paragraphs so your opening idea${
-        firstLine ? ` ("${firstLine}")` : ''
-      }, real-life example, and ending each stand out clearly.`,
+      headline: 'Break your essay into 3–4 short paragraphs',
+      primarySuggestion: `Your ${words}-word draft on "${topicLabel}" will read much better in 3–4 short paragraphs.`,
       secondarySuggestion: !readingCheck?.passed
-        ? `Strategy: (1) Press Enter to separate your paragraphs. (2) Add one real example starting with "For example, when I...". (3) In Paragraph 3, connect "${readingTitle}".`
-        : 'Strategy: (1) Keep one main idea per paragraph. (2) Add a real moment from your week in Paragraph 2. (3) End with one simple habit for next month.',
+        ? `Strategy: (1) Press Enter between ideas. (2) Add one real example ("For example, this month I..."). (3) Mention one lesson from "${readingTitle}".`
+        : 'Strategy: (1) Keep one idea per paragraph. (2) Add a real moment from your week. (3) End with one habit for next month.',
     };
   }
 
   if (!readingCheck?.passed) {
     return {
-      headline: 'Bridge your essay with your reading',
-      primarySuggestion: `Your personal thoughts on "${topicLabel}" are taking shape—now connect one idea from "${readingTitle}" directly inside a middle paragraph.`,
-      secondarySuggestion: `Strategy: (1) Pick 1 simple lesson from "${readingTitle}". (2) Write "In ${readingTitle}, I noticed..." in Paragraph 3. (3) Explain in 1 line how it helped your week.`,
+      headline: 'Connect your reading inside the essay',
+      primarySuggestion: `Mention one simple lesson from "${readingTitle}" inside your essay.`,
+      secondarySuggestion: `Strategy: (1) Pick 1 idea from "${readingTitle}". (2) Write it in your own words in a middle paragraph. (3) Add 1 line on how it helped you.`,
     };
   }
 
   if (!reasoningCheck?.passed) {
     return {
-      headline: 'Deepen the "why" behind your story',
-      primarySuggestion: `You shared good points on "${topicLabel}". Adding simple words like "because", "for example", or "however" will help readers understand why it mattered to you.`,
+      headline: 'Explain "why" with a real example',
+      primarySuggestion: `Add simple words like "because", "for example", or "however" to explain why "${topicLabel}" mattered to you.`,
       secondarySuggestion: longSent
-        ? 'Strategy: (1) Add "because..." after your main point. (2) Split any 30+ word sentence into two short lines. (3) End with 1 clear lesson.'
-        : 'Strategy: (1) After a key sentence, add "For example, this month I...". (2) Add one honest "However, at first it was hard because...". (3) End with one next-month step.',
+        ? 'Strategy: (1) Add "because..." after your main point. (2) Break any long sentence into two short lines. (3) End with 1 clear lesson.'
+        : 'Strategy: (1) Add "For example, this month I..." to share one real story. (2) Add one honest challenge you faced. (3) End with one next-month step.',
     };
   }
 
   if (longSent) {
     return {
-      headline: 'Polish sentence rhythm for effortless reading',
-      primarySuggestion: `One sentence in your "${topicLabel}" draft runs past 32 words—breaking long lines into two shorter sentences makes your idea much easier to read.`,
+      headline: 'Make long sentences shorter',
+      primarySuggestion: `One sentence in "${topicLabel}" is very long — splitting it into two short lines makes it much easier to read.`,
       secondarySuggestion: !params.writtenInOwnWords
-        ? 'Strategy: (1) Read your draft out loud once. (2) Put a full stop wherever you take a breath. (3) Tick the own-words box below when ready.'
-        : 'Strategy: (1) Read your draft out loud once. (2) Split the longest sentence into two simple lines. (3) Check that your ending gives one clear takeaway.',
+        ? 'Strategy: (1) Read your essay once aloud. (2) Split long sentences into two short lines. (3) Tick the own-words box below.'
+        : 'Strategy: (1) Read your essay once aloud. (2) Split the longest sentence into two short lines. (3) Make sure your ending gives one clear message.',
     };
   }
 
   if (vagueHit) {
     return {
-      headline: 'Make your words sharper and more specific',
-      primarySuggestion: `Your draft on "${topicLabel}" has good flow—replacing "${vagueHit}" with one exact number, subject, or moment from your week will make it sound even more real.`,
+      headline: 'Use specific details from your week',
+      primarySuggestion: `Replace "${vagueHit}" with one exact detail or moment from your week.`,
       secondarySuggestion:
-        'Strategy: (1) Spot general words like "a lot of" or "very good". (2) Swap them for one specific example you lived this month. (3) Read your ending aloud once.',
+        'Strategy: (1) Swap general phrases for one real example you experienced. (2) Read your ending once aloud.',
     };
   }
 
   return {
-    headline: 'Strong, thoughtful draft ready for review',
-    primarySuggestion: `Your essay on "${topicLabel}" connects your real experience and "${readingTitle}" clearly—try adding one short "However..." reflection to show both sides of an idea.`,
+    headline: 'Clear, thoughtful essay ready to submit',
+    primarySuggestion: `Your essay on "${topicLabel}" reads clearly and connects nicely with "${readingTitle}".`,
     secondarySuggestion: !params.writtenInOwnWords
-      ? 'Strategy: Your flow and reading link are strong—review your closing takeaway and tick the own-words box below.'
-      : 'Strategy: Your voice reads clearly and naturally—one brief counter-thought before your conclusion will make it stand out even more.',
+      ? 'Strategy: (1) Review your final takeaway line. (2) Tick the own-words box below to submit.'
+      : 'Strategy: (1) Keep your clear personal voice. (2) Optionally add one short "Some people feel..., yet I noticed..." thought before your ending.',
   };
 }
 
