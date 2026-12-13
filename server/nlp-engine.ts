@@ -1138,83 +1138,81 @@ export function buildEssayNlpSuggestions(params: {
 
   const steps: string[] = [];
 
-  // 1. Specific content / paragraph / topic-focus suggestion tied to their exact essay
+  // 1. Celebrate their best line/idea & spark an easy real-life story (mentions topic ONCE)
   if (diag.wordCount < 140 || diag.paragraphCount < 2) {
     steps.push(
       anchorLine
-        ? `Right after you wrote "${anchorLine}", add 1 short paragraph giving a real example from your month linked to "${cleanTopic}".`
-        : `Break your ${pluralize(diag.wordCount, 'word')} on "${cleanTopic}" into 3 short paragraphs: how it started, 1 real incident from this month, and what changed for you.`
+        ? `You opened a meaningful thought in "${cleanTopic}" ("${anchorLine}")! Give it room to shine by adding one short real-life moment from your week right after it.`
+        : `You have a strong seed idea in "${cleanTopic}"! Turn it into an easy 3-step story: how it started, one real moment from your week, and what made you proud.`
     );
   } else if (diag.missingTopicWords.length > 0) {
     steps.push(
-      `Your essay talks about ${focusPhrase} — connect a middle paragraph directly back to "${diag.missingTopicWords.slice(0, 2).join(' and ')}" in "${cleanTopic}".`
+      `Your thoughts on ${focusPhrase} in "${cleanTopic}" feel honest and warm! Connect one middle line back to "${diag.missingTopicWords.slice(0, 2).join(' and ')}" so your reader feels the full story.`
     );
   } else if (anchorLine) {
     steps.push(
-      `Your line "${anchorLine}" fits "${cleanTopic}" well — right after it, add 1 concrete detail showing how you practiced this in daily life.`
+      `Your standout line in "${cleanTopic}" — "${anchorLine}" — feels genuine and memorable! Drop in one quick everyday example right after it so readers can picture your experience.`
     );
   }
 
-  // 2. Book / video connection tied to their exact Section 6 / Section 9 book
+  // 2. Book / video connection framed warmly (mentions readingAnchor ONCE)
   if (!diag.hasBookReferenceInEssay) {
     steps.push(
-      `Add 2 lines in the middle connecting one real lesson from "${readingAnchor}" directly to "${cleanTopic}".`
+      `You explored "${readingAnchor}" this month — sharing just one favorite takeaway or surprise from it inside your essay will make your voice even richer!`
     );
   } else {
     steps.push(
-      `You mentioned "${readingAnchor}" inside "${cleanTopic}" — add 1 short line explaining the exact habit or decision you changed because of "${readingAnchor}".`
+      `Loved how you wove "${readingAnchor}" into your writing! Share one small win or happy change you noticed after trying its lesson in real life.`
     );
   }
 
-  // 3. Specific reasoning, contrast, or vague-phrase upgrade from their actual text
+  // 3. Friendly, effortless flow & rhythm polish
   if (diag.vagueFillersFound.length > 0) {
     steps.push(
-      `Replace the general phrase "${diag.vagueFillersFound[0]}" with one exact example, number, or incident from your month.`
+      `Try trading "${diag.vagueFillersFound[0]}" for one lively real detail (a place, person, or number) — specific moments always make readers smile.`
     );
-  } else if (discourseCount < 3) {
+  } else if (diag.longSentences.length > 0 && diag.longestSentenceSample) {
     steps.push(
-      diag.midPointSentence
-        ? `Right after "${diag.midPointSentence}", add "because..." or "for example..." to explain why that moment mattered.`
-        : `After your main point on "${cleanTopic}", write one "For example, this month I..." sentence to ground your idea.`
-    );
-  } else if (diag.contrastMatches.length === 0) {
-    steps.push(
-      `Show one real challenge inside "${cleanTopic}" using "At first it was hard because..., yet I noticed..." before your conclusion.`
-    );
-  }
-
-  // 4. Sentence flow, repeated opener, or ending suggestion tied directly to their draft
-  if (diag.longSentences.length > 0 && diag.longestSentenceSample) {
-    steps.push(
-      `Split this long line into two short sentences for easier reading: "${diag.longestSentenceSample}".`
+      `You packed great energy into "${diag.longestSentenceSample}" — splitting it into two crisp sentences will make that idea shine with extra clarity!`
     );
   } else if (diag.repeatedOpenerWord && diag.repeatedOpenersCount >= 2) {
     steps.push(
-      `Several lines in "${cleanTopic}" start with "${diag.repeatedOpenerWord}" — rewrite 2 sentence openings (e.g., "After that, ..." or "Because of this, ...") for smoother flow.`
+      `Notice how a few sentences begin with "${diag.repeatedOpenerWord}" — swapping two starters to "One day,", "Because of this,", or "Looking back," will give your writing an easy, natural rhythm.`
     );
-  } else if (!diag.hasExplicitConclusion && diag.closingSentence) {
+  } else if (discourseCount < 3) {
     steps.push(
-      `Right after your closing line ("${diag.closingSentence}"), add 1 final line stating what next-month action you will take on "${cleanTopic}".`
+      `Add one simple "because..." or "for example..." bridge in the middle so anyone reading can walk through your thinking smoothly.`
+    );
+  } else if (diag.contrastMatches.length === 0) {
+    steps.push(
+      `Try adding one honest "At first I thought…, yet I discovered…" moment — that real turning point makes essays genuinely exciting to read!`
+    );
+  }
+
+  // 4. Uplifting closing spark
+  if (!diag.hasExplicitConclusion && diag.closingSentence) {
+    steps.push(
+      `Wrap up with one cheerful closing line about what excites you to try next month — it leaves the reader smiling!`
     );
   } else if (diag.closingSentence && steps.length < 4) {
     steps.push(
-      `After your ending ("${diag.closingSentence}"), add 1 short line naming the exact habit you will follow next month.`
+      `Your ending lands smoothly — adding one hopeful promise for next month will make it unforgettable.`
     );
   }
 
   const numberedSteps = steps.slice(0, 4);
   const howToImprove = `Strategy: ${numberedSteps.map((step, i) => `(${i + 1}) ${step}`).join(' ')}`;
-  const practicalAction = numberedSteps[0] || `Add one specific real-life example to "${cleanTopic}".`;
+  const practicalAction = numberedSteps[0] || `Share one specific real-life moment inside "${cleanTopic}".`;
 
   const focusTitle = `Essay Suggestions for "${cleanTopic}"`;
-  const whatNeedsImprovement = `Apply these ${numberedSteps.length} steps inside "${cleanTopic}".`;
-  const howSuccessMeasured = `Suggestions applied directly inside "${cleanTopic}".`;
+  const whatNeedsImprovement = `Apply these ${numberedSteps.length} easy ideas inside "${cleanTopic}".`;
+  const howSuccessMeasured = `Easy next steps ready for "${cleanTopic}".`;
 
   const primaryEssayImprovementArea: ImprovementAreaDetail = {
     areaTitle: focusTitle,
-    whatStudentIsDoing: `${firstName} wrote ${pluralize(diag.wordCount, 'word')} on "${cleanTopic}".`,
+    whatStudentIsDoing: `${firstName} shared ${pluralize(diag.wordCount, 'word')} on "${cleanTopic}".`,
     whatNeedsImprovement,
-    whyItMatters: 'Clear, specific connections make your essay stronger.',
+    whyItMatters: 'Warm, real-life details make your personal voice unforgettable.',
     howToImprove,
     practicalAction,
     howSuccessMeasured,
@@ -1228,6 +1226,215 @@ export function buildEssayNlpSuggestions(params: {
   return {
     primaryEssayImprovementArea,
     topEssayRecommendations,
+  };
+}
+
+export interface PriorEssaySnapshot {
+  monthLabel: string;
+  topic: string;
+  score: number;
+  wordCount: number;
+  diag: EssayNlpDiagnostics;
+}
+
+export function compareCurrentEssayWithAllPrevious(params: {
+  studentFirstName: string;
+  currentMonthLabel: string;
+  currentTopic: string;
+  currentDiag: EssayNlpDiagnostics;
+  priorEssaysOldestFirst: PriorEssaySnapshot[];
+}): {
+  essaySuperpower: string;
+  bestMomentQuote: string;
+  howDifferentFromAllPrevious: string[];
+  essayJourneyTimeline: Array<{
+    monthLabel: string;
+    topic: string;
+    score: number;
+    wordCount: number;
+    isCurrent?: boolean;
+  }>;
+} {
+  const {
+    studentFirstName,
+    currentMonthLabel,
+    currentTopic,
+    currentDiag,
+    priorEssaysOldestFirst,
+  } = params;
+  const cleanTopic = cleanReadableText(currentTopic || 'Monthly Essay');
+  const currentScore = currentDiag.scores.overallEssayScore;
+  const bestMomentQuote = currentDiag.standoutSentence || currentDiag.openingSentence || '';
+
+  const timeline = [
+    ...priorEssaysOldestFirst.map((p) => ({
+      monthLabel: p.monthLabel,
+      topic: cleanReadableText(p.topic || 'Previous Essay'),
+      score: p.score,
+      wordCount: p.wordCount,
+      isCurrent: false,
+    })),
+    {
+      monthLabel: currentMonthLabel,
+      topic: cleanTopic,
+      score: currentScore,
+      wordCount: currentDiag.wordCount,
+      isCurrent: true,
+    },
+  ];
+
+  // First essay experience — warm, proud, and exciting
+  if (priorEssaysOldestFirst.length === 0) {
+    const superpower = currentDiag.hasBookReferenceInEssay
+      ? 'Book-to-Life Thinker'
+      : currentDiag.exampleMatches.length >= 2 || currentDiag.paragraphCount >= 3
+      ? 'Heartfelt Storyteller'
+      : 'Honest & Clear Voice';
+
+    const insights: string[] = [
+      `Your Style Snapshot: ${studentFirstName || 'You'} wrote in a ${currentDiag.detectedToneLabel.toLowerCase()} voice (${pluralize(currentDiag.wordCount, 'word')}), making your ideas warm and easy to follow.`,
+    ];
+    if (bestMomentQuote) {
+      insights.push(
+        `Brightest Line: "${bestMomentQuote}" — authentic thoughts like this make your writing stand out right away.`
+      );
+    }
+    if (currentDiag.matchedThemes.length > 0) {
+      insights.push(
+        `Core Themes You Explored: ${humanJoin(currentDiag.matchedThemes.slice(0, 3))}${
+          currentDiag.hasBookReferenceInEssay ? ', connected smoothly with your reading!' : '.'
+        }`
+      );
+    }
+    insights.push(
+      `What Happens Next: When you write next month's essay, we will show how your score, ideas, and writing voice grow across every month!`
+    );
+
+    return {
+      essaySuperpower: superpower,
+      bestMomentQuote,
+      howDifferentFromAllPrevious: insights,
+      essayJourneyTimeline: timeline,
+    };
+  }
+
+  // Multi-essay comparison against ALL prior essays
+  const priorScores = priorEssaysOldestFirst.map((p) => p.score);
+  const maxPriorScore = Math.max(...priorScores);
+  const avgPriorScore =
+    Math.round((priorScores.reduce((acc, s) => acc + s, 0) / priorScores.length) * 10) / 10;
+  const avgPriorWords = Math.round(
+    priorEssaysOldestFirst.reduce((acc, p) => acc + p.wordCount, 0) / priorEssaysOldestFirst.length
+  );
+  const maxPriorWords = Math.max(...priorEssaysOldestFirst.map((p) => p.wordCount));
+  const currentReasoning =
+    currentDiag.causalMatches.length +
+    currentDiag.contrastMatches.length +
+    currentDiag.exampleMatches.length;
+  const avgPriorReasoning =
+    priorEssaysOldestFirst.reduce(
+      (acc, p) =>
+        acc + p.diag.causalMatches.length + p.diag.contrastMatches.length + p.diag.exampleMatches.length,
+      0
+    ) / priorEssaysOldestFirst.length;
+  const anyPriorBookLinked = priorEssaysOldestFirst.some((p) => p.diag.hasBookReferenceInEssay);
+
+  const priorTopics = Array.from(
+    new Set(priorEssaysOldestFirst.map((p) => cleanReadableText(p.topic || 'Earlier Essay')))
+  );
+  const priorThemes = new Set(priorEssaysOldestFirst.flatMap((p) => p.diag.matchedThemes));
+  const brandNewThemes = currentDiag.matchedThemes.filter((t) => !priorThemes.has(t));
+  const priorKeyphrases = new Set(
+    priorEssaysOldestFirst.flatMap((p) => p.diag.salientKeyphrases.map((k) => k.toLowerCase()))
+  );
+  const freshConcepts = currentDiag.salientKeyphrases.filter(
+    (k) => !priorKeyphrases.has(k.toLowerCase())
+  );
+
+  // Pick a motivating Superpower headline
+  let essaySuperpower = 'Consistent Reflective Voice';
+  if (currentScore > maxPriorScore) {
+    essaySuperpower = 'New Personal Best!';
+  } else if (currentDiag.hasBookReferenceInEssay && !anyPriorBookLinked) {
+    essaySuperpower = 'First Book-Connected Essay!';
+  } else if (brandNewThemes.length > 0) {
+    essaySuperpower = 'Fresh Theme Explorer';
+  } else if (currentDiag.wordCount > maxPriorWords + 15) {
+    essaySuperpower = 'Most Detailed Essay Yet!';
+  } else if (currentReasoning > avgPriorReasoning + 0.8) {
+    essaySuperpower = 'Sharper Reasoning & Depth';
+  }
+
+  const insights: string[] = [];
+
+  // 1. Score Journey across ALL prior essays
+  const scoreTrail = timeline.map((t) => `${t.monthLabel.split(' ')[0]} ${t.score}`).join(' → ');
+  const deltaFromAvg = Math.round((currentScore - avgPriorScore) * 10) / 10;
+  if (currentScore > maxPriorScore) {
+    insights.push(
+      `New Personal Record! Across all ${timeline.length} essays (${scoreTrail}), ${currentScore}/10 is your highest score ever (+${deltaFromAvg} above your earlier ${avgPriorScore}/10 average).`
+    );
+  } else if (currentScore >= avgPriorScore) {
+    insights.push(
+      `Steady Climb Across ${timeline.length} Essays (${scoreTrail}): You matched or beat your earlier ${avgPriorScore}/10 average on "${cleanTopic}".`
+    );
+  } else {
+    insights.push(
+      `Your ${timeline.length}-Essay Journey (${scoreTrail}): Earlier high was ${maxPriorScore}/10 — adding one more real example will bring you right back to your top form!`
+    );
+  }
+
+  // 2. How Topic & Themes Differ From ALL Previous Essays
+  const topicAlreadyUsed = priorTopics.some((t) => t.toLowerCase() === cleanTopic.toLowerCase());
+  if (!topicAlreadyUsed && (brandNewThemes.length > 0 || freshConcepts.length > 0)) {
+    const newAngle = humanJoin(
+      (brandNewThemes.length > 0 ? brandNewThemes : freshConcepts).slice(0, 2)
+    );
+    insights.push(
+      `Brand-New Angle: Earlier you wrote about ${humanJoin(
+        priorTopics.slice(-3).map((t) => `"${t}"`)
+      )} — this month you explored fresh ideas around ${newAngle} in "${cleanTopic}".`
+    );
+  } else if (freshConcepts.length > 0) {
+    insights.push(
+      `Fresh Perspective: Even alongside earlier themes, this essay introduces new personal focus on ${humanJoin(
+        freshConcepts.slice(0, 2)
+      )}.`
+    );
+  } else {
+    insights.push(
+      `Consistent Voice: This essay builds naturally on ideas from ${humanJoin(
+        priorTopics.slice(-2).map((t) => `"${t}"`)
+      )} with a calmer, clearer tone.`
+    );
+  }
+
+  // 3. Depth, Reasoning & Reading Difference vs All Earlier Essays
+  const depthHighlights: string[] = [];
+  if (currentDiag.hasBookReferenceInEssay && !anyPriorBookLinked) {
+    depthHighlights.push('for the first time across all your essays, you wove your book/video directly into your story');
+  }
+  if (currentDiag.wordCount > avgPriorWords + 25) {
+    depthHighlights.push(
+      `you wrote fuller detail (${currentDiag.wordCount} words vs your ${avgPriorWords}-word average)`
+    );
+  }
+  if (currentReasoning >= avgPriorReasoning + 0.8) {
+    depthHighlights.push('you used stronger "because / for example" explanations than before');
+  }
+  if (depthHighlights.length > 0) {
+    insights.push(`What Grew This Month: Noticeably, ${humanJoin(depthHighlights)}.`);
+  } else if (bestMomentQuote) {
+    insights.push(
+      `Standout Moment: "${bestMomentQuote}" captures your voice clearly and shows steady writing maturity.`
+    );
+  }
+
+  return {
+    essaySuperpower,
+    bestMomentQuote,
+    howDifferentFromAllPrevious: insights.slice(0, 4),
+    essayJourneyTimeline: timeline,
   };
 }
 

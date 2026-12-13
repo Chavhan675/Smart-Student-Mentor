@@ -379,18 +379,35 @@ export function splitIntoNumberedPoints(text?: string): string[] {
   return points.map((p) => p.replace(/^(?:\(\d+\)|\d+[.)]|[•-])\s*/, '').trim()).filter(Boolean);
 }
 
+export function cleanStudentComparisonLine(text?: string): string {
+  if (!text) return '';
+  return text
+    .replace(/\bESSAY-[A-Z0-9-]+\s*,\s*/gi, '')
+    .replace(/\s*\(\s*ESSAY-[A-Z0-9-]+\s*\)/gi, '')
+    .replace(/\bESSAY-[A-Z0-9-]+\b/gi, '')
+    .replace(/\(\s*,\s*/g, '(')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function filterStudentFacingPoints(points: string[]): string[] {
   const hiddenPatterns = [
     /zero scoring impact/i,
     /treated strictly with dignity/i,
     /insufficient historical evidence/i,
-    /will be compared against this essay id automatically/i,
+    /will be compared against this essay id/i,
+    /first essay recorded/i,
+    /sets your baseline/i,
+    /no earlier essay yet/i,
     /please remember:/i,
     /thank you for putting genuine heart/i,
     /keep your natural,?\s*honest storytelling/i,
     /read your essay aloud once/i,
   ];
-  return points.filter((p) => !hiddenPatterns.some((rx) => rx.test(p)));
+  return points
+    .filter((p) => !hiddenPatterns.some((rx) => rx.test(p)))
+    .map((p) => cleanStudentComparisonLine(p))
+    .filter(Boolean);
 }
 
 export function buildLiveEssaySuggestions(params: {

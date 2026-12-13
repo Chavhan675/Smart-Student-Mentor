@@ -286,12 +286,18 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                           currentAi.narrativeReport.overallGrowthReflection
                       )
                     );
+                    const multiDiffPoints = filterStudentFacingPoints(
+                      essayEval.howDifferentFromAllPrevious || []
+                    );
                     const comparisonPoints = filterStudentFacingPoints(
                       splitIntoNumberedPoints(
                         essayEval.comparisonSummary ||
                           currentAi.narrativeReport.comparisonWithPreviousMte
                       )
                     );
+                    const allEssayDiffPoints =
+                      multiDiffPoints.length > 0 ? multiDiffPoints : comparisonPoints;
+                    const essayTimeline = essayEval.essayJourneyTimeline || [];
                     const essayArea =
                       currentAi.structuredAnalysis.improvementAreas.find((a) =>
                         a.areaTitle.toLowerCase().includes('essay')
@@ -306,12 +312,26 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                     return (
                       <>
                         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-                          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-                            <span>{submission.monthLabel}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono font-semibold text-[#0F5C4D] dark:text-teal-400">
-                              Essay ID: {currentEssayId}
+                          <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">
+                            <span className="font-medium text-slate-700 dark:text-slate-200">
+                              {submission.monthLabel}
                             </span>
+                            {essayEval.essaySuperpower && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                  {essayEval.essaySuperpower}
+                                </span>
+                              </>
+                            )}
+                            {!isStudentViewer && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono font-semibold text-[#0F5C4D] dark:text-teal-400">
+                                  Essay ID: {currentEssayId}
+                                </span>
+                              </>
+                            )}
                           </div>
                           {canRegenerateAi && onRegenerateAi && (
                             <button
@@ -334,10 +354,20 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                         </div>
 
                         {/* 1. What We Understood From Your MTE */}
-                        <section className="p-6 bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
+                        <section className="p-6 bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl space-y-4">
                           <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
                             What You Shared in Your MTE
                           </h3>
+                          {essayEval.bestMomentQuote && (
+                            <div className="border-l-2 border-amber-500/70 pl-4 py-0.5 space-y-1">
+                              <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                                Brightest Line in Your Essay
+                              </p>
+                              <p className="text-sm italic text-slate-800 dark:text-slate-100 leading-relaxed">
+                                &ldquo;{essayEval.bestMomentQuote}&rdquo;
+                              </p>
+                            </div>
+                          )}
                           <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
                             {understoodPoints.map((point, idx) => (
                               <li key={idx} className="flex items-start gap-2.5">
@@ -350,11 +380,15 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                           </ol>
                         </section>
 
-                        {/* 2. Essay Comparison (Previous Essay ID vs Current Essay ID) */}
+                        {/* 2. Essay Journey & Comparison Across All Previous Essays */}
                         <section className="p-6 border border-slate-200 dark:border-slate-800 rounded-xl space-y-4">
                           <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
                             <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-                              Essay Comparison
+                              {essayTimeline.length >= 2
+                                ? `How This Essay Differs Across All ${essayTimeline.length} Essays`
+                                : prevEssayId
+                                ? 'Essay Comparison'
+                                : 'Your Essay Highlights'}
                             </h3>
                             <span className="font-mono text-sm font-semibold tabular-nums text-[#0F5C4D] dark:text-teal-400">
                               Score: {essayEval.overallEssayScore} / 10
@@ -366,16 +400,46 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div className="p-4 bg-slate-50/60 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-lg space-y-1">
-                              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                                Previous Essay
-                              </p>
-                              {prevEssayId ? (
-                                <>
-                                  <p className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                    {prevEssayId}
+                          {essayTimeline.length >= 2 ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                              {essayTimeline.map((item, idx) => (
+                                <div
+                                  key={`${item.monthLabel}-${idx}`}
+                                  className={`p-3.5 rounded-lg border space-y-1 ${
+                                    item.isCurrent
+                                      ? 'bg-teal-50/40 dark:bg-teal-950/20 border-[#0F5C4D]/40 dark:border-teal-800'
+                                      : 'bg-slate-50/60 dark:bg-slate-950/40 border-slate-200 dark:border-slate-800'
+                                  }`}
+                                >
+                                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                                    <span className={item.isCurrent ? 'font-semibold text-[#0F5C4D] dark:text-teal-400' : 'text-slate-500 dark:text-slate-400'}>
+                                      Essay {idx + 1} · {item.monthLabel}
+                                    </span>
+                                    <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                                      {item.score}/10
+                                    </span>
+                                  </div>
+                                  <p className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
+                                    {item.topic}
                                   </p>
+                                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                                    {item.wordCount} words{item.isCurrent ? ' · Latest' : ''}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className={`grid grid-cols-1 ${prevEssayId ? 'md:grid-cols-2' : ''} gap-4`}>
+                              {prevEssayId && (
+                                <div className="p-4 bg-slate-50/60 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-lg space-y-1">
+                                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                                    Previous Essay
+                                  </p>
+                                  {!isStudentViewer && (
+                                    <p className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                      {prevEssayId}
+                                    </p>
+                                  )}
                                   <p className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
                                     {essayEval.previousEssayTopic || 'Previous Essay'}
                                   </p>
@@ -386,39 +450,38 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                                       : 'Submitted'}{' '}
                                     · {essayEval.previousEssayWordCount ?? 0} words
                                   </p>
-                                </>
-                              ) : (
-                                <p className="text-xs text-slate-500 dark:text-slate-400 pt-1">
-                                  No earlier essay yet. This essay sets your baseline.
-                                </p>
+                                </div>
                               )}
-                            </div>
 
-                            <div className="p-4 bg-teal-50/40 dark:bg-teal-950/20 border border-[#0F5C4D]/30 dark:border-teal-800 rounded-lg space-y-1">
-                              <p className="text-xs font-medium text-[#0F5C4D] dark:text-teal-400">
-                                Current Essay
-                              </p>
-                              <p className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                {currentEssayId}
-                              </p>
-                              <p className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
-                                {submission.essay.topic || 'Monthly Essay'}
-                              </p>
-                              <p className="text-xs text-slate-600 dark:text-slate-300">
-                                {submission.monthLabel} · {essayEval.overallEssayScore}/10 · {submission.essay.wordCount} words
-                              </p>
+                              <div className="p-4 bg-teal-50/40 dark:bg-teal-950/20 border border-[#0F5C4D]/30 dark:border-teal-800 rounded-lg space-y-1">
+                                <p className="text-xs font-medium text-[#0F5C4D] dark:text-teal-400">
+                                  Current Essay
+                                </p>
+                                {!isStudentViewer && (
+                                  <p className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                    {currentEssayId}
+                                  </p>
+                                )}
+                                <p className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
+                                  {submission.essay.topic || 'Monthly Essay'}
+                                </p>
+                                <p className="text-xs text-slate-600 dark:text-slate-300">
+                                  {submission.monthLabel} · {essayEval.overallEssayScore}/10 · {submission.essay.wordCount} words
+                                </p>
+                              </div>
                             </div>
-                          </div>
+                          )}
 
-                          {comparisonPoints.length === 1 ? (
+                          {allEssayDiffPoints.length === 1 && (
                             <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                              {comparisonPoints[0]}
+                              {allEssayDiffPoints[0]}
                             </p>
-                          ) : (
-                            <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                              {comparisonPoints.map((point, idx) => (
+                          )}
+                          {allEssayDiffPoints.length > 1 && (
+                            <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                              {allEssayDiffPoints.map((point, idx) => (
                                 <li key={idx} className="flex items-start gap-2.5">
-                                  <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
+                                  <span className="font-mono text-xs font-semibold text-amber-600 dark:text-amber-400 pt-0.5 shrink-0">
                                     {idx + 1}.
                                   </span>
                                   <span>{point}</span>
@@ -428,15 +491,18 @@ export const ReportViewModal: React.FC<ReportViewModalProps> = ({
                           )}
                         </section>
 
-                        {/* 3. Direct Essay-Related Suggestions */}
+                        {/* 3. Joyful, Easy Essay Suggestions */}
                         {suggestionSteps.length > 0 && (
-                          <section className="p-6 border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
+                          <section className="p-6 border border-slate-200 dark:border-slate-800 rounded-xl space-y-3.5">
                             <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-                              Suggestions for Your Essay
+                              Easy Ideas to Shine Even More
                             </h3>
-                            <ol className="space-y-2.5 text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                            <ol className="space-y-3 text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
                               {suggestionSteps.map((step, idx) => (
-                                <li key={idx} className="flex items-start gap-2.5">
+                                <li
+                                  key={idx}
+                                  className="flex items-start gap-3 border-l-2 border-[#0F5C4D]/40 dark:border-teal-500/40 pl-3.5"
+                                >
                                   <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
                                     {idx + 1}.
                                   </span>

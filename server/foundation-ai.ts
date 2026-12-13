@@ -9,6 +9,7 @@ import {
   analyzeEssayWithNlp,
   analyzeHumanContextNlp,
   buildFilledSectionSuggestions,
+  compareCurrentEssayWithAllPrevious,
   firstNameOf,
   humanJoin,
   pluralize,
@@ -446,6 +447,41 @@ export function generateBuiltInMteReport(input: FoundationAiInput): {
         }`
       : `First essay recorded (${currentEssayId}) on "${essayTopic}" (${essayAnalysis.wordCount} words, ${essayAnalysis.scores.overallEssayScore}/10).`;
 
+  // Compare current essay against ALL previous submitted essays (chronologically oldest -> newest)
+  const priorEssayHistoryOldestFirst = [...sortedHistory]
+    .reverse()
+    .filter((h) => asStr(asObj(h.essay).content).length > 0)
+    .slice(-12)
+    .map((h) => {
+      const hEssay = asObj(h.essay);
+      const hTopic = asStr(hEssay.topic, 'Previous Essay');
+      const hContent = asStr(hEssay.content);
+      const hBooks = asStr(hEssay.booksReferenced);
+      const hDiag = analyzeEssayWithNlp({
+        topic: hTopic,
+        booksReferenced: hBooks,
+        content: hContent,
+        readingTitles: [],
+        deepMode: false,
+      });
+      const hWordCount = asNum(hEssay.wordCount, hDiag.wordCount);
+      return {
+        monthLabel: asStr(h.monthLabel, 'Earlier Month'),
+        topic: hTopic,
+        score: hDiag.scores.overallEssayScore,
+        wordCount: hWordCount,
+        diag: hDiag,
+      };
+    });
+
+  const multiEssayComparison = compareCurrentEssayWithAllPrevious({
+    studentFirstName: firstName,
+    currentMonthLabel: monthLabel,
+    currentTopic: essayTopic,
+    currentDiag: essayAnalysis,
+    priorEssaysOldestFirst: priorEssayHistoryOldestFirst,
+  });
+
   const prevReadingCompleted = prevSub
     ? [
         ...asArr<ReadingItem>(asObj(prevSub.readingRecords).ladderItems),
@@ -676,6 +712,11 @@ export function generateBuiltInMteReport(input: FoundationAiInput): {
       scoreDeltaFromPrevious,
       comparisonSummary,
       understoodMteMessage,
+      totalEssaysCount: priorEssayHistoryOldestFirst.length + 1,
+      essaySuperpower: multiEssayComparison.essaySuperpower,
+      bestMomentQuote: multiEssayComparison.bestMomentQuote,
+      howDifferentFromAllPrevious: multiEssayComparison.howDifferentFromAllPrevious,
+      essayJourneyTimeline: multiEssayComparison.essayJourneyTimeline,
     },
     overallSummary,
     strengths,

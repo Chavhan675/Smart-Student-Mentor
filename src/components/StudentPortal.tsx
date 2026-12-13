@@ -245,7 +245,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       const isLegacyReport =
         !evalData?.understoodMteMessage ||
         !/^1\.\s/.test(evalData.understoodMteMessage.trim()) ||
-        /\*\*|Goal check:|Strategy to improve:|blends clear personal voice|compared against this Essay ID automatically|natural, honest storytelling|Read your essay aloud once/i.test(
+        !Array.isArray(evalData?.howDifferentFromAllPrevious) ||
+        evalData.howDifferentFromAllPrevious.length === 0 ||
+        /\*\*|Goal check:|Strategy to improve:|blends clear personal voice|compared against this Essay ID automatically|natural, honest storytelling|Read your essay aloud once|add 1 concrete detail|add 1 short line|rewrite 2 sentence openings/i.test(
           legacyText
         );
       return isLegacyReport;
@@ -514,31 +516,69 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
 
                 {latestReport ? (
                   <div className="space-y-4">
-                    <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
-                      <p className="text-xs font-medium text-[#0F5C4D] dark:text-teal-400">
-                        {latestReport.monthLabel}
-                        {latestReport.structuredAnalysis.essayEvaluation.essayId
-                          ? ` · ${latestReport.structuredAnalysis.essayEvaluation.essayId}`
-                          : ''}
-                      </p>
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+                      <div className="flex flex-wrap items-baseline gap-2 text-xs">
+                        <span className="font-semibold text-[#0F5C4D] dark:text-teal-400">
+                          {latestReport.monthLabel}
+                        </span>
+                        {latestReport.structuredAnalysis.essayEvaluation.essaySuperpower && (
+                          <>
+                            <span aria-hidden="true" className="text-slate-400">·</span>
+                            <span className="font-medium text-amber-700 dark:text-amber-300">
+                              {latestReport.structuredAnalysis.essayEvaluation.essaySuperpower}
+                            </span>
+                          </>
+                        )}
+                      </div>
                       <span className="font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                         Essay {latestReport.structuredAnalysis.essayEvaluation.overallEssayScore}/10
                       </span>
                     </div>
 
-                    {/* Essay Comparison & Essay-Specific Suggestions */}
-                    <div className="space-y-3">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        Essay Comparison &amp; Suggestions
-                      </p>
-                      <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
-                        {filterStudentFacingPoints(
-                          splitIntoNumberedPoints(
-                            latestReport.structuredAnalysis.essayEvaluation.comparisonSummary ||
-                              latestReport.structuredAnalysis.essayEvaluation.detailedEvaluation
-                          )
-                        ).join(' ')}
-                      </p>
+                    {/* All-Essay Journey & How This Essay Stands Out */}
+                    <div className="space-y-3.5">
+                      {(() => {
+                        const evalDetail = latestReport.structuredAnalysis.essayEvaluation;
+                        const timeline = evalDetail.essayJourneyTimeline || [];
+                        const diffInsights = filterStudentFacingPoints(
+                          evalDetail.howDifferentFromAllPrevious || []
+                        );
+                        const fallbackCmp = filterStudentFacingPoints(
+                          splitIntoNumberedPoints(evalDetail.comparisonSummary)
+                        );
+                        const highlights = diffInsights.length > 0 ? diffInsights : fallbackCmp;
+
+                        if (timeline.length < 2 && highlights.length === 0) return null;
+                        return (
+                          <div className="space-y-2 p-3.5 bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200/80 dark:border-slate-800 rounded-lg">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                {timeline.length >= 2
+                                  ? `Across All ${timeline.length} Essays`
+                                  : 'What Makes Your Essay Special'}
+                              </p>
+                              {timeline.length >= 2 && (
+                                <span className="font-mono text-[11px] tabular-nums text-[#0F5C4D] dark:text-teal-400">
+                                  {timeline.map((t) => `${t.monthLabel.split(' ')[0]} ${t.score}`).join(' → ')}
+                                </span>
+                              )}
+                            </div>
+                            {highlights.length > 0 && (
+                              <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                                {highlights.slice(0, 2).map((line, idx) => (
+                                  <li key={idx} className="flex items-start gap-2">
+                                    <span className="font-mono font-semibold text-amber-600 dark:text-amber-400 shrink-0">
+                                      •
+                                    </span>
+                                    <span>{line}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {(() => {
                         const essayArea =
                           latestReport.structuredAnalysis.improvementAreas.find((a) =>
@@ -551,14 +591,24 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                         );
                         if (steps.length === 0) return null;
                         return (
-                          <ol className="space-y-1.5 text-xs text-[#0F5C4D] dark:text-teal-400 leading-relaxed">
-                            {steps.map((step, idx) => (
-                              <li key={idx} className="flex items-start gap-2">
-                                <span className="font-mono font-semibold shrink-0">{idx + 1}.</span>
-                                <span>{step}</span>
-                              </li>
-                            ))}
-                          </ol>
+                          <div className="space-y-2">
+                            <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              Easy Next Steps to Shine Even More
+                            </p>
+                            <ol className="space-y-2.5 text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                              {steps.map((step, idx) => (
+                                <li
+                                  key={idx}
+                                  className="flex items-start gap-2.5 border-l-2 border-[#0F5C4D]/40 dark:border-teal-500/40 pl-3"
+                                >
+                                  <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
+                                    {idx + 1}.
+                                  </span>
+                                  <span>{step}</span>
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
                         );
                       })()}
                     </div>
@@ -942,7 +992,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             </div>
           ) : (
             <>
-              {/* What You Shared & Essay Comparison Card */}
+              {/* What You Shared, All-Essay Journey & Easy Suggestions */}
               {(() => {
                 const essayEval = latestReport.structuredAnalysis.essayEvaluation;
                 const essayArea =
@@ -954,11 +1004,17 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                     essayEval.understoodMteMessage || latestReport.narrativeReport.overallGrowthReflection
                   )
                 );
-                const comparisonPoints = filterStudentFacingPoints(
+                const timeline = essayEval.essayJourneyTimeline || [];
+                const multiDiffPoints = filterStudentFacingPoints(
+                  essayEval.howDifferentFromAllPrevious || []
+                );
+                const fallbackComparisonPoints = filterStudentFacingPoints(
                   splitIntoNumberedPoints(
                     essayEval.comparisonSummary || essayEval.detailedEvaluation
                   )
                 );
+                const diffPoints =
+                  multiDiffPoints.length > 0 ? multiDiffPoints : fallbackComparisonPoints;
                 const suggestionSteps = filterStudentFacingPoints(
                   extractPlainSuggestionSteps(
                     essayArea?.howToImprove || essayArea?.practicalAction
@@ -966,23 +1022,36 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 );
 
                 return (
-                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 md:p-8 space-y-5">
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 md:p-8 space-y-6">
                     <div className="flex flex-wrap items-baseline justify-between gap-4 pb-3 border-b border-slate-200 dark:border-slate-800">
-                      <div>
+                      <div className="flex flex-wrap items-baseline gap-2.5">
                         <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
                           {latestReport.monthLabel} Result
                         </h2>
-                        {essayEval.essayId && (
-                          <p className="font-mono text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                            Essay ID: {essayEval.essayId}
-                            {essayEval.previousEssayId ? ` · Compared with ${essayEval.previousEssayId}` : ''}
-                          </p>
+                        {essayEval.essaySuperpower && (
+                          <>
+                            <span aria-hidden="true" className="text-slate-400">·</span>
+                            <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                              {essayEval.essaySuperpower}
+                            </span>
+                          </>
                         )}
                       </div>
                       <span className="font-mono text-sm font-semibold tabular-nums text-[#0F5C4D] dark:text-teal-400">
                         {essayEval.overallEssayScore}/10
                       </span>
                     </div>
+
+                    {essayEval.bestMomentQuote && (
+                      <div className="border-l-2 border-amber-500/70 pl-4 py-1 space-y-1">
+                        <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                          Brightest Line in Your Essay
+                        </p>
+                        <p className="text-sm italic text-slate-800 dark:text-slate-100 leading-relaxed">
+                          &ldquo;{essayEval.bestMomentQuote}&rdquo;
+                        </p>
+                      </div>
+                    )}
 
                     {understoodPoints.length > 0 && (
                       <div className="space-y-2">
@@ -1002,36 +1071,70 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                       </div>
                     )}
 
-                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        Comparison With Previous Essay
-                      </p>
-                      {comparisonPoints.length === 1 ? (
-                        <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                          {comparisonPoints[0]}
+                    {(timeline.length >= 2 || diffPoints.length > 0) && (
+                      <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
+                        <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {timeline.length >= 2
+                            ? `How This Essay Differs Across All ${timeline.length} Essays`
+                            : 'What Makes This Essay Special'}
                         </p>
-                      ) : (
-                        <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                          {comparisonPoints.map((point, idx) => (
-                            <li key={idx} className="flex items-start gap-2.5">
-                              <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
-                                {idx + 1}.
-                              </span>
-                              <span>{point}</span>
-                            </li>
-                          ))}
-                        </ol>
-                      )}
-                    </div>
+
+                        {timeline.length >= 2 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {timeline.map((item, idx) => (
+                              <div
+                                key={`${item.monthLabel}-${idx}`}
+                                className={`p-3.5 rounded-lg border space-y-1 ${
+                                  item.isCurrent
+                                    ? 'bg-teal-50/50 dark:bg-teal-950/25 border-[#0F5C4D]/40 dark:border-teal-700'
+                                    : 'bg-slate-50/70 dark:bg-slate-950/40 border-slate-200 dark:border-slate-800'
+                                }`}
+                              >
+                                <div className="flex items-baseline justify-between gap-2 text-xs">
+                                  <span className={item.isCurrent ? 'font-semibold text-[#0F5C4D] dark:text-teal-400' : 'text-slate-500 dark:text-slate-400'}>
+                                    Essay {idx + 1} · {item.monthLabel}
+                                  </span>
+                                  <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                                    {item.score}/10
+                                  </span>
+                                </div>
+                                <p className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                                  {item.topic}
+                                </p>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  {item.wordCount} words{item.isCurrent ? ' · Latest' : ''}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {diffPoints.length > 0 && (
+                          <ol className="space-y-2.5 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                            {diffPoints.map((point, idx) => (
+                              <li key={idx} className="flex items-start gap-2.5">
+                                <span className="font-mono text-xs font-semibold text-amber-600 dark:text-amber-400 pt-0.5 shrink-0">
+                                  {idx + 1}.
+                                </span>
+                                <span>{point}</span>
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </div>
+                    )}
 
                     {suggestionSteps.length > 0 && (
-                      <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                      <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
                         <p className="text-xs font-semibold text-[#0F5C4D] dark:text-teal-400">
-                          Suggestions for Your Essay
+                          Easy Ideas to Shine Even More
                         </p>
-                        <ol className="space-y-2 text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                        <ol className="space-y-3 text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
                           {suggestionSteps.map((step, idx) => (
-                            <li key={idx} className="flex items-start gap-2.5">
+                            <li
+                              key={idx}
+                              className="flex items-start gap-3 border-l-2 border-[#0F5C4D]/40 dark:border-teal-500/40 pl-3.5"
+                            >
                               <span className="font-mono text-xs font-semibold text-[#0F5C4D] dark:text-teal-400 pt-0.5 shrink-0">
                                 {idx + 1}.
                               </span>
@@ -1301,14 +1404,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                       <th className="py-3 pr-4 font-medium">Period</th>
                       <th className="py-3 pr-4 font-medium">Essay Topic</th>
                       <th className="py-3 pr-4 font-medium">Status</th>
-                      <th className="py-3 pr-4 font-medium">Report Versions</th>
                       <th className="py-3 pr-4 font-medium">Mentor Review</th>
                       <th className="py-3 text-right font-medium">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {filteredHistory.map((sub) => {
-                      const reportsForSub = aiReports.filter((r) => r.submissionId === sub.id);
                       const mentorForSub = mentorFeedbacks.filter((f) => f.submissionId === sub.id);
                       return (
                         <tr key={sub.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
@@ -1322,24 +1423,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                           </td>
                           <td className="py-3.5 pr-4 max-w-xs text-slate-700 dark:text-slate-300">
                             <div className="truncate">{sub.essay.topic || 'Untitled draft'}</div>
-                            <div className="font-mono text-[11px] text-slate-500">
-                              {generateUniqueEssayId({
-                                submissionId: sub.id,
-                                studentId: sub.studentId,
-                                academicYear: sub.academicYear,
-                                month: sub.month,
-                                existingEssayId: sub.essay.essayId,
-                              })}
-                            </div>
                           </td>
                           <td className="py-3.5 pr-4 text-xs text-slate-700 dark:text-slate-300">
                             <span className="inline-flex items-center gap-1">
                               <CheckCircle2 className="w-3.5 h-3.5 text-[#0F5C4D] dark:text-teal-400" />
                               {formatSubmissionStatus(sub.status)}
                             </span>
-                          </td>
-                          <td className="py-3.5 pr-4 font-mono text-xs tabular-nums text-slate-600 dark:text-slate-400">
-                            {reportsForSub.length}
                           </td>
                           <td className="py-3.5 pr-4 text-xs text-slate-600 dark:text-slate-400">
                             {mentorForSub.length > 0 ? `Published (${mentorForSub[0].ratings.overall}/10)` : 'Pending'}

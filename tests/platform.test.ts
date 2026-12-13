@@ -16,6 +16,7 @@ import {
   buildCyclePreset,
   buildGrowthComparisonData,
   buildLiveEssaySuggestions,
+  cleanStudentComparisonLine,
   countWords,
   createEmptyMteDraft,
   cycleSortTimestamp,
@@ -1016,10 +1017,144 @@ describe('Guruji Education Foundation — MTE & Validation Tests', () => {
 
     const filtered = filterStudentFacingPoints([
       'You focused on My Journey.',
+      'First essay recorded (ESSAY-202611-1UURL2) on "My Journey" (603 words, 9/10).',
+      'No earlier essay yet. This essay sets your baseline.',
       'Note: Financial and difficulty details shared in Sections 3 & 4 have zero scoring impact.',
       'Your next MTE essay will be compared against this Essay ID automatically.',
+      'Current Essay (ESSAY-202612-XYZ999, December 2026) scored 8.5/10 vs Previous Essay (ESSAY-202611-ABC111, November 2026) at 7.5/10.',
     ]);
-    expect(filtered).toEqual(['You focused on My Journey.']);
+    expect(filtered).toEqual([
+      'You focused on My Journey.',
+      'Current Essay (December 2026) scored 8.5/10 vs Previous Essay (November 2026) at 7.5/10.',
+    ]);
+    expect(
+      cleanStudentComparisonLine(
+        'Current Essay (ESSAY-202612-XYZ999, December 2026) vs Previous Essay (ESSAY-202611-ABC111, November 2026).'
+      )
+    ).toBe('Current Essay (December 2026) vs Previous Essay (November 2026).');
+    expect(evalDetail.essaySuperpower).toBeTruthy();
+    expect(evalDetail.bestMomentQuote).toBeTruthy();
+    expect(evalDetail.totalEssaysCount).toBe(1);
+    expect(evalDetail.howDifferentFromAllPrevious?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('compares a student essay against ALL previous essays and celebrates growth across months', async () => {
+    const { runMteAiAnalysis } = await import('../server/ai-engine.ts');
+
+    const essayOct = createEmptyMteDraft({
+      id: 'mte_oct_2026',
+      studentId: 'stu_multi',
+      studentName: 'Prathmesh Ghodke',
+      cycleId: 'cycle_20262027_m10',
+      academicYear: '2026-2027',
+      month: 10,
+      monthLabel: 'October 2026',
+    });
+    essayOct.status = 'submitted';
+    essayOct.essay = {
+      essayId: generateUniqueEssayId({
+        submissionId: essayOct.id,
+        studentId: 'stu_multi',
+        academicYear: '2026-2027',
+        month: 10,
+      }),
+      topic: 'Village Memories',
+      booksReferenced: '',
+      content: 'I lived in a quiet village and helped my parents before school every morning.',
+      wordCount: 15,
+      writtenInOwnWords: true,
+    };
+
+    const essayNov = createEmptyMteDraft({
+      id: 'mte_nov_2026',
+      studentId: 'stu_multi',
+      studentName: 'Prathmesh Ghodke',
+      cycleId: 'cycle_20262027_m11',
+      academicYear: '2026-2027',
+      month: 11,
+      monthLabel: 'November 2026',
+    });
+    essayNov.status = 'submitted';
+    essayNov.essay = {
+      essayId: generateUniqueEssayId({
+        submissionId: essayNov.id,
+        studentId: 'stu_multi',
+        academicYear: '2026-2027',
+        month: 11,
+      }),
+      topic: 'Daily Study Habits',
+      booksReferenced: 'Atomic Habits',
+      content:
+        'Following a regular study table routine helped me solve math homework faster.\n\nBecause I stopped checking messages, my evening revision felt much calmer.',
+      wordCount: 25,
+      writtenInOwnWords: true,
+    };
+
+    const essayDec = createEmptyMteDraft({
+      id: 'mte_dec_2026',
+      studentId: 'stu_multi',
+      studentName: 'Prathmesh Ghodke',
+      cycleId: 'cycle_20262027_m12',
+      academicYear: '2026-2027',
+      month: 12,
+      monthLabel: 'December 2026',
+    });
+    essayDec.status = 'submitted';
+    essayDec.readingRecords.ladderItems = [
+      {
+        title: 'The 7 Habits of Highly Effective People',
+        mediaType: 'Book',
+        isLadder: true,
+        ladderStatus: 'Completed',
+        reviewSummary: 'Learned to focus on long-term character rather than marks alone.',
+      },
+    ];
+    essayDec.essay = {
+      essayId: generateUniqueEssayId({
+        submissionId: essayDec.id,
+        studentId: 'stu_multi',
+        academicYear: '2026-2027',
+        month: 12,
+      }),
+      topic: 'Importance of Education',
+      booksReferenced: 'The 7 Habits of Highly Effective People',
+      content:
+        'Education opens doors to confidence and service, not just textbooks or classroom marks. However, education should not focus only on marks and degrees.\n\nWhen I read The 7 Habits of Highly Effective People, I realized true education shapes how we listen, plan, and help others in our community. For example, this month I helped two junior hostel friends organize their science lab notes without waiting to be asked.\n\nAt first I worried extra mentoring would reduce my revision time, yet I noticed explaining concepts made my own understanding sharper. Going forward, I want to keep learning with curiosity and share knowledge generously.',
+      wordCount: 103,
+      writtenInOwnWords: true,
+    };
+
+    const report = await runMteAiAnalysis({
+      model: 'guruji-mentor-v1',
+      studentProfile: {
+        fullName: 'Prathmesh Ghodke',
+        institution: 'SGGS Nanded',
+        courseOrGrade: 'B.Tech',
+        academicYear: '2026-2027',
+      },
+      currentSubmission: essayDec as unknown as Record<string, unknown>,
+      historicalSubmissions: [
+        essayNov as unknown as Record<string, unknown>,
+        essayOct as unknown as Record<string, unknown>,
+      ],
+      previousReports: [],
+      previousMentorFeedback: [],
+    });
+
+    const evalDetail = report.structuredAnalysis.essayEvaluation;
+    expect(evalDetail.totalEssaysCount).toBe(3);
+    expect(evalDetail.essayJourneyTimeline).toHaveLength(3);
+    expect(evalDetail.essayJourneyTimeline?.[0].monthLabel).toBe('October 2026');
+    expect(evalDetail.essayJourneyTimeline?.[2].monthLabel).toBe('December 2026');
+    expect(evalDetail.essayJourneyTimeline?.[2].isCurrent).toBe(true);
+    expect(evalDetail.essaySuperpower).toBeTruthy();
+    expect(evalDetail.bestMomentQuote).toContain('education');
+
+    const diffText = (evalDetail.howDifferentFromAllPrevious || []).join(' ');
+    expect(diffText).toContain('3');
+    expect(diffText).toContain('Importance of Education');
+    expect(diffText).toContain('Village Memories');
+    expect(diffText).not.toContain('ESSAY-');
   });
 });
 

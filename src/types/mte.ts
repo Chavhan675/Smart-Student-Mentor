@@ -293,6 +293,17 @@ export interface EssayEvaluationDetail {
   scoreDeltaFromPrevious?: number | null;
   comparisonSummary?: string;
   understoodMteMessage?: string;
+  totalEssaysCount?: number;
+  essaySuperpower?: string;
+  bestMomentQuote?: string;
+  howDifferentFromAllPrevious?: string[];
+  essayJourneyTimeline?: Array<{
+    monthLabel: string;
+    topic: string;
+    score: number;
+    wordCount: number;
+    isCurrent?: boolean;
+  }>;
   topicRelevance: number;
   clarity: number;
   logicalStructure: number;

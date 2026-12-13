@@ -45,6 +45,21 @@ const aiResultZodSchema = z.object({
       scoreDeltaFromPrevious: z.number().nullable().optional(),
       comparisonSummary: z.string().optional(),
       understoodMteMessage: z.string().optional(),
+      totalEssaysCount: z.number().int().min(1).optional(),
+      essaySuperpower: z.string().optional(),
+      bestMomentQuote: z.string().optional(),
+      howDifferentFromAllPrevious: z.array(z.string()).optional(),
+      essayJourneyTimeline: z
+        .array(
+          z.object({
+            monthLabel: z.string(),
+            topic: z.string(),
+            score: z.number(),
+            wordCount: z.number(),
+            isCurrent: z.boolean().optional(),
+          })
+        )
+        .optional(),
       topicRelevance: z.number().min(0).max(10),
       clarity: z.number().min(0).max(10),
       logicalStructure: z.number().min(0).max(10),
